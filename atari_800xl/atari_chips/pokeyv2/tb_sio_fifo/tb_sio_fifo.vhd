@@ -242,6 +242,35 @@ begin
     wr(14, x"00"); wr(14, x"20");
     rd(14, v); check(v(5) = '1', "3: cleared");
 
+    ---------------------------------------------------------------- 3b. Simius' other conditions
+    report "3b. AUDCTL /= $28 or SKCTL external clock: transparent";
+    setup_audf(0);                                        -- back to divisor 0, below the border
+    wr(8, x"68");                                         -- AUDCTL $68: not $28
+    send(1, 448, -1, 610);                                -- the timing doesn't matter: no FIFO
+    wait_sent;
+    rd(14, v); check(v(5) = '0', "3b: AUDCTL $68: latched IRQ (transparent)");
+    rd(13, v);
+    wr(14, x"00"); wr(14, x"20");
+    rd(14, v); check(v(5) = '1', "3b: AUDCTL $68: the ack clears it");
+    wr(8, x"28");                                         -- AUDCTL $28 again: FIFO
+    send(2, 448, -1, 620);
+    wait_sent;
+    rd(15, v); check(v(5) = '1', "3b: AUDCTL $28: FIFO, no overrun");
+    os_irq(v); check(v = pat(620), "3b: FIFO byte 0");
+    os_irq(v); check(v = pat(621), "3b: FIFO byte 1");
+    check(irq_n = '1', "3b: FIFO empty");
+    wr(15, x"03");                                        -- SKCTL bits 5:4 = 00: external clock
+    tick(4);
+    wr(15, x"13");                                        -- (restore, and check it switched off)
+    wr(15, x"03");
+    send(1, 448, -1, 630);                                -- clocked by nothing: no byte at all
+    wait_sent;
+    ext(2, x"08"); rd(11, v); ext(2, x"00");
+    check(v = x"00", "3b: SKCTL external clock: nothing in the FIFO");
+    wr(15, x"13");
+    wr(10, x"00");                                        -- SKRES
+    wr(14, x"00"); wr(14, x"20");
+
     ---------------------------------------------------------------- 4. FAST
     report "4. FAST: SIODIV 18 (1.509 Mbaud), threshold 32, LEVEL";
     ext(3, std_logic_vector(to_unsigned(18, 8)));         -- SIODIV
