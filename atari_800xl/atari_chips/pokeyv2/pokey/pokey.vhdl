@@ -1529,7 +1529,8 @@ end generate;
 		
 	---------------------------------------------------------------------------
 	-- SIO receive FIFO (sio_fifo_spec.md)
-	--   BASIC: in use while AUDF4 = 0 and AUDF3 < border (border 0 = never); invisible to
+	--   BASIC: in use while AUDCTL = $28, SKCTL bits 5:4 /= 00, AUDF4 = 0 and AUDF3 < border
+	--          (border 0 = never); invisible to
 	--          software: SERIN reads take bytes from the FIFO, IRQST bit 5 follows it live
 	--   FAST:  SIOCTL bit 0 (RX) / bit 1 (TX): the shift registers are clocked from the
 	--          fine divisor, CLK/(2(SIODIV+1)) a bit; bit 2 threshold IRQ; bit 3 LEVEL at $D20B
@@ -1618,8 +1619,11 @@ end generate;
 		fifo_level_vis <= ctl_reg(3);
 		fifo_level_sat <= std_logic_vector(level(7 downto 0)) when level < 256 else x"FF";
 
-		-- BASIC: AUDF4 ($D206) = 0 and AUDF3 ($D204) below the border
-		border_hit <= '1' when audf3_reg = x"00" and unsigned(audf2_reg) < resize(unsigned(border_reg), 8) else '0';
+		-- BASIC, as Simius' SIO_FIFO: AUDCTL = $28 (channels 3+4 joined at 1.79 MHz), SKCTL
+		-- not on the external clock (bits 5:4 /= 00), AUDF4 ($D206) = 0 and AUDF3 ($D204)
+		-- below the border
+		border_hit <= '1' when audctl_reg = x"28" and skctl_reg(5 downto 4) /= "00" and
+			audf3_reg = x"00" and unsigned(audf2_reg) < resize(unsigned(border_reg), 8) else '0';
 
 		-- the register writes, flushes and the mode
 		process(SIO_EXT_WE, SIO_EXT_ADDR, data_in, initmode, border_reg, default_reg, ctl_reg, div_reg, thr_reg)

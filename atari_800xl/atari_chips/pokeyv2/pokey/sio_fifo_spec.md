@@ -1,6 +1,12 @@
-# PokeyMAX SIO receive FIFO — spec v0.5 (implemented)
+# PokeyMAX SIO receive FIFO — spec v0.6 (implemented)
 
 A receive FIFO on POKEY 1's serial input, so data can come into the Atari faster and survive DMA and interrupt latency. Receive only: SEROUT is unchanged.
+
+Changes from v0.5, after Simius' answers:
+
+- **Two more conditions for BASIC mode,** as on his board: AUDCTL must be `$28`, and SKCTL must not be on the external clock (bits 5–4 both 0). Otherwise the FIFO is transparent (section 2.1). Implemented and tested.
+- **The temporary border is kept until power-off or the next border write**, which matches what was implemented (a flush leaves it alone).
+- **His new device's default border is `$10`** (section 2.4).
 
 Changes from v0.4 (from the implementation on `feature/fifo-impl`):
 
@@ -59,11 +65,17 @@ Items marked **[open]** still need a decision.
 As on Simius' board, the FIFO is active only above a baud-rate **border**:
 
 ```
-fifo_active = FAST RX or (AUDF4 = 0 and AUDF3 < border)
+fifo_active = FAST RX
+           or (AUDCTL = $28 and SKCTL(5:4) /= 00 and AUDF4 = 0 and AUDF3 < border)
 ```
 
 - Border `$00` can never be beaten (`AUDF3 < 0` is impossible), so it means transparent. No enable bit is needed.
-- With the FIFO bypassed, SERIN, IRQST bit 5 and SKSTAT behave exactly as now. That always applies to cassette, 19,200 baud and so on (`AUDF4 /= 0` or `AUDF3` above the border).
+- The other conditions are Simius':
+  - **AUDCTL `$28`:** channels 3 and 4 joined, channel 3 at 1.79 MHz, the usual high-speed SIO set-up.
+  - **SKCTL bits 5–4 not both 0:** not clocked from the external clock pin.
+  - **AUDF4 = 0.**
+- With the FIFO bypassed, SERIN, IRQST bit 5 and SKSTAT behave exactly as now. That always applies to cassette, 19,200 baud and so on.
+- The OS writes SKCTL `$23` to transmit the command frame and `$13` to receive; both keep the FIFO active.
 - A change of `fifo_active` takes effect **only while the FIFO is empty**, so bytes already in it are never lost or reordered.
 
 ### 2.2 Commands written to `$D20C`
@@ -77,7 +89,12 @@ fifo_active = FAST RX or (AUDF4 = 0 and AUDF3 < border)
 | `%10aaaaaa` | temporary border = `aaaaaa` | border := `aaaaaa`; closes the config window |
 | `%11aaaaaa` | default border = `aaaaaa` | default := `aaaaaa` and border := `aaaaaa`; closes the config window. This is the same register as `SIOBORDER`, so pokeycfg would save it if run afterwards; the write itself does not touch flash. |
 
-- **Until Simius confirms:** a flush does not change the border; the border reverts to the default only on reset. That way the result doesn't depend on whether software writes the border before or after its init, and a border set by software isn't silently dropped. **[open]** align with Simius' answer.
+- **The temporary border is kept until power-off or the next border write** (Simius). A flush doesn't change it; on PokeyMAX, reset means power-off.
+- **[open] The default on Simius' board.** He says the first write of `%11aaaaaa` sets the default to `aaaaaa`. It isn't clear yet:
+  - whether that default survives power-off on his board (it presumably does, as a default);
+  - whether only the *first* such write counts.
+
+  On PokeyMAX every `%11` write sets the default and the border, and the default is saved only when pokeycfg saves the settings.
 - A write closing the config window is harmless for Simius software; on a stock machine, the same writes go to unused POKEY space anyway.
 
 ### 2.3 What software sees while the FIFO is active
@@ -107,7 +124,13 @@ fifo_active = FAST RX or (AUDF4 = 0 and AUDF3 < border)
 |---|---|
 | `$00` | never (transparent; the default) |
 | `$08` | `AUDF3` ≤ `$07`, about 64 kbaud and up |
-| `$10` | `AUDF3` ≤ `$0F`, about 41 kbaud and up (≈ Simius' default) |
+| `$10` | `AUDF3` ≤ `$0F`, about 41 kbaud and up (Simius' default on his new device) |
+
+- **[open] Which default pokeycfg offers.**
+  - `$00` keeps PokeyMAX transparent until software writes a border.
+  - `$10` behaves like Simius' board out of the box. Software written for his board may never write a border and rely on that default.
+
+  Either way, existing high-speed SIO code works: with `$00` it just doesn't get the FIFO.
 
 ## 3. FAST mode (custom software)
 
@@ -226,7 +249,7 @@ wait    LDA LEVEL        ; $D20B
   - In both cases the decrement takes effect on the next clock, and the new head byte appears about two clocks later.
 - IRQST bit 5: in FIFO mode, replace the `serial_ip_ready_interrupt` set with the live term from 2.3 / 3.3. The existing `irqst_next <= irqst_reg or not(irqen_reg)` masking stays.
 - `$D20C` writes reach the CONFIG decoder in `pokeymax.vhd` (`addr_decoded4(12)`). Pass the write strobe and data to the FIFO from there, so mono/stereo folding doesn't matter.
-- The border compare (`AUDF4 = 0 and AUDF3 < border`) uses the AUDF registers already in pokey.vhdl. With border `$00` the compare is always false, so no separate enable is needed.
+- The border compare (AUDCTL = `$28`, SKCTL bits 5–4 ≠ 00, AUDF4 = 0, AUDF3 < border) uses registers already in pokey.vhdl. With border `$00` the compare is always false, so no separate enable is needed.
 
 ## 7. Logic
 
@@ -258,10 +281,11 @@ The settings list (section 9) is counted separately: about break-even against th
 
 ## 8. Open questions
 
-1. Simius' answers: when the temporary border reverts, and his default border (section 2.2).
-2. FAST TX: recommended (section 3.2).
-3. Fixed or programmable idle timeout (section 3.3).
-4. The settings-list upgrade path and pokeycfg changes (section 9.5; Mark).
+1. Simius' default border: whether it survives power-off, and what "the first write" means (section 2.2).
+2. PokeyMAX's power-up default: `$00` (transparent until software sets a border) or Simius' `$10` (section 2.4).
+3. FAST TX: recommended (section 3.2).
+4. Fixed or programmable idle timeout (section 3.3).
+5. The settings-list upgrade path and pokeycfg changes (section 9.5; Mark).
 
 ## 9. Saved settings: a list of register writes
 
