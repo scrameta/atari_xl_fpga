@@ -13,7 +13,7 @@ Changes from v0.4 (from the implementation on `feature/fifo-impl`):
 Changes from v0.3:
 
 - **Neither the FIFO nor the settings list needs the copper or the sample engine** (new section 10). Both work in a build with `enable_sample = 0` and `enable_copper = 0`.
-- **Any read of SERIN pops, the copper's included**, so the copper's new `STORE` instruction (copper_store_ext.md) can receive into sample RAM (section 4.1).
+- **Any read of SERIN pops, the copper's included**, so the copper's new `STORE` instruction (copper_spec.md v0.8) can receive into sample RAM (section 4.1).
 - When the pop happens on a 6502 read (section 6).
 
 Changes from v0.2:
@@ -199,7 +199,7 @@ wait    LDA LEVEL        ; $D20B
 
 - **A memory-mapped window gives no gain.** `LDA SERIN` is already a 4-cycle absolute read, and the other half of the cost is the `STA` into Atari RAM, which only DMA could remove.
 - **Into sample RAM, use the copper**, not a dedicated DMA. Data meant for PokeyMAX itself (MOD samples, copper programs, AMY data) need never pass through the 6502:
-  - The copper's new `STORE r` instruction (copper_store_ext.md) reads a register and writes it to sample RAM through a pointer, for about 25–40 LEs.
+  - The copper's `STORE r` instruction (copper_spec.md v0.8, section 3.3) reads a register and writes it to sample RAM through a pointer (yosys: about +147 LUTs with `STOREA`, section 10 there).
   - A dedicated SIO→sample RAM DMA would cost about 40–60 LEs.
   - A copper thread can send the command frame, store the reply as the FIFO fills, and `SIGNAL` the 6502 at the end. At about 0.44 µs per `STORE`, it keeps well ahead of a 1.5 Mbaud line.
   - This needs a build with the copper. The FIFO itself doesn't (section 10).
