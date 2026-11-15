@@ -90,11 +90,9 @@ fifo_active = FAST RX
 | `%11aaaaaa` | default border = `aaaaaa` | default := `aaaaaa` and border := `aaaaaa`; closes the config window. This is the same register as `SIOBORDER`, so pokeycfg would save it if run afterwards; the write itself does not touch flash. |
 
 - **The temporary border is kept until power-off or the next border write** (Simius). A flush doesn't change it; on PokeyMAX, reset means power-off.
-- **[open] The default on Simius' board.** He says the first write of `%11aaaaaa` sets the default to `aaaaaa`. It isn't clear yet:
-  - whether that default survives power-off on his board (it presumably does, as a default);
-  - whether only the *first* such write counts.
-
-  On PokeyMAX every `%11` write sets the default and the border, and the default is saved only when pokeycfg saves the settings.
+- **The default on Simius' board doesn't survive power-off.** It powers up at `$10`, and a `%11aaaaaa` write sets it to `aaaaaa` until power-off.
+  - PokeyMAX does the same: a `%11` write sets the default and the border, and never touches flash. The power-up value comes from the saved setting instead (section 2.4).
+  - **[open, minor]** He said "the first write" of `%11aaaaaa`: whether later `%11` writes are ignored until power-off. PokeyMAX takes every one.
 - A write closing the config window is harmless for Simius software; on a stock machine, the same writes go to unused POKEY space anyway.
 
 ### 2.3 What software sees while the FIFO is active
@@ -281,7 +279,7 @@ The settings list (section 9) is counted separately: about break-even against th
 
 ## 8. Open questions
 
-1. Simius' default border: whether it survives power-off, and what "the first write" means (section 2.2).
+1. Whether only the first `%11` write counts on Simius' board (section 2.2; minor).
 2. PokeyMAX's power-up default: `$00` (transparent until software sets a border) or Simius' `$10` (section 2.4).
 3. FAST TX: recommended (section 3.2).
 4. Fixed or programmable idle timeout (section 3.3).
