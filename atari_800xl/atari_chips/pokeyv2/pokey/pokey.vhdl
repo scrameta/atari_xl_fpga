@@ -14,7 +14,8 @@ use ieee.numeric_std.all;
 ENTITY pokey IS
 GENERIC
 (
-	CUSTOM_KEYBOARD_SCAN : integer := 0 -- 0:drive from hsync-like, 1:otherwise custom increment signal, 2:remove!
+	CUSTOM_KEYBOARD_SCAN : integer := 0; -- 0:drive from hsync-like, 1:otherwise custom increment signal, 2:remove!
+	SIO_FIFO_DEPTH_LOG2 : natural := 0    -- SIO receive FIFO: 2**n bytes (10 = one M9K), 0 = none
 );
 PORT 
 ( 
@@ -59,7 +60,13 @@ PORT
 	SIO_CLOCKIN_OE : OUT std_logic;
 	SIO_CLOCKOUT : OUT std_logic;
 	
-	POT_RESET : out std_logic
+	POT_RESET : out std_logic;
+
+	-- SIO receive FIFO (SIO_FIFO_DEPTH_LOG2 > 0), see sio_fifo_spec.md
+	SERIN_POP : in std_logic := '0';                          -- one clock, after a completed read of SERIN
+	SIO_EXT_WE : in std_logic := '0';                         -- write DATA_IN to FIFO register SIO_EXT_ADDR:
+	SIO_EXT_ADDR : in std_logic_vector(2 downto 0) := "000";  --   0 command ($D20C), 1 SIOBORDER, 2 SIOCTL, 3 SIODIV, 4 SIOTHR
+	SIO_EXT_DO : out std_logic_vector(7 downto 0)             -- read back of SIO_EXT_ADDR (1-4)
 );
 END pokey;
 
@@ -457,6 +464,22 @@ ARCHITECTURE vhdl OF pokey IS
 	signal pot_counter_prev_reg : std_logic_vector(7 downto 0);
 	signal pot_updated_next : std_logic_vector(7 downto 0);
 	signal pot_updated_reg : std_logic_vector(7 downto 0);
+
+	-- SIO receive FIFO
+	signal serin_enable_pokey : std_logic;            -- the POKEY timer clock for the receive shift register
+	signal serout_enable_pokey : std_logic;
+	signal serin_byte_done : std_logic;               -- a byte has just been received (same clock as the IRQ pulse)
+	signal fifo_active : std_logic;                   -- the FIFO is in use (BASIC or FAST)
+	signal fifo_empty : std_logic;
+	signal fifo_full : std_logic;
+	signal fifo_pop : std_logic;                      -- a read of SERIN takes the head byte
+	signal fifo_head : std_logic_vector(8 downto 0);  -- framing error & byte
+	signal fifo_irq : std_logic;                      -- IRQST bit 5 condition while the FIFO is in use
+	signal fifo_level_vis : std_logic;                -- LEVEL readable at $D20B
+	signal fifo_level_sat : std_logic_vector(7 downto 0);
+	signal fast_rx : std_logic;
+	signal fast_tx : std_logic;
+	signal fast_pulse : std_logic;
 BEGIN
 	-- register
 	process(clk,reset_n)
@@ -818,7 +841,7 @@ BEGIN
 	end process;
 	
 	-- Read from registers
-	process(addr_decoded,kbcode,RAND_OUT,IRQST_REG,key_held,shift_held,sio_in_reg,serin_reg,keyboard_overrun_reg, serial_ip_framing_reg, serial_ip_overrun_reg, waiting_for_start_bit, pot_in, pot0_reg, pot1_reg, pot2_reg, pot3_reg, pot4_reg, pot5_reg, pot6_reg, pot7_reg, allpot_reg, pot_updated_reg, pot_counter_prev_reg)
+	process(addr_decoded,kbcode,RAND_OUT,IRQST_REG,key_held,shift_held,sio_in_reg,serin_reg,keyboard_overrun_reg, serial_ip_framing_reg, serial_ip_overrun_reg, waiting_for_start_bit, pot_in, pot0_reg, pot1_reg, pot2_reg, pot3_reg, pot4_reg, pot5_reg, pot6_reg, pot7_reg, allpot_reg, pot_updated_reg, pot_counter_prev_reg, fifo_level_vis, fifo_level_sat, fifo_active, fifo_empty, fifo_head)
 	begin
 		data_out <= X"FF";
 
@@ -890,8 +913,15 @@ BEGIN
 			data_out <= RAND_OUT;
 		end if;
 
+		if (addr_decoded(11) = '1' and fifo_level_vis = '1') then -- LEVEL (SIO FIFO, FAST mode option)
+			data_out <= fifo_level_sat;
+		end if;
+
 		if (addr_decoded(13) = '1') then --SERIN			
 			data_out <= serin_reg;
+			if (fifo_active = '1' and fifo_empty = '0') then
+				data_out <= fifo_head(7 downto 0);
+			end if;
 		end if;
 		
 		if (addr_decoded(14) = '1') then --IRQST - bits set to low when irq
@@ -906,7 +936,7 @@ BEGIN
 	end process;
 	
 	-- Fire interrupts
-	process (irqen_reg, irqst_reg, audf0_pulse, audf1_pulse, audf3_pulse, other_key_irq, serial_ip_ready_interrupt, serout_active_reg, serial_op_needed_interrupt, serial_op_needed_interrupt_delayed_reg, break_irq, enable_179)
+	process (irqen_reg, irqst_reg, audf0_pulse, audf1_pulse, audf3_pulse, other_key_irq, serial_ip_ready_interrupt, serout_active_reg, serial_op_needed_interrupt, serial_op_needed_interrupt_delayed_reg, break_irq, enable_179, fifo_active, fifo_irq)
 	begin
 		serial_op_needed_interrupt_delayed_next <= serial_op_needed_interrupt_delayed_reg;
 		if (enable_179='1') then
@@ -949,6 +979,12 @@ BEGIN
 	
 		if (serial_ip_ready_interrupt = '1') then
 			irqst_next(5) <= not(irqen_reg(5));
+		end if;
+
+		-- SIO FIFO: bit 5 follows the FIFO live (not latched), so the OS dispatcher's
+		-- ack-then-read leaves no spurious IRQ and the next byte's IRQ follows at once
+		if (fifo_active = '1') then
+			irqst_next(5) <= not(irqen_reg(5) and fifo_irq);
 		end if;
 		
 		irqst_next(3) <= serout_active_reg;
@@ -1101,11 +1137,15 @@ BEGIN
 	serout_sync_reset <= serial_clock_reset;
 	serout_clock_delay : delay_line
 		generic map (count=>1)
-		port map (clk=>clk, sync_reset=>serout_sync_reset,data_in=>serout_enable, enable=>enable_179, reset_n=>reset_n, data_out=>serout_enable_delayed);
+		port map (clk=>clk, sync_reset=>serout_sync_reset,data_in=>serout_enable, enable=>enable_179, reset_n=>reset_n, data_out=>serout_enable_pokey);
 
 	serin_clock_delay : delay_line
 		generic map (count=>5)
-		port map (clk=>clk, sync_reset=>serout_sync_reset,data_in=>serin_enable, enable=>enable_179, reset_n=>reset_n, data_out=>serin_enable_delayed);
+		port map (clk=>clk, sync_reset=>serout_sync_reset,data_in=>serin_enable, enable=>enable_179, reset_n=>reset_n, data_out=>serin_enable_pokey);
+
+	-- SIO FIFO FAST mode: the fine divisor clocks the shift registers instead (no 1.79 MHz grid)
+	serin_enable_delayed <= fast_pulse when fast_rx = '1' else serin_enable_pokey;
+	serout_enable_delayed <= fast_pulse when fast_tx = '1' else serout_enable_pokey;
 		
 	
 	process(serout_enable_delayed, skctl_reg, serout_active_reg, serout_clock_last_reg,serout_clock_reg, serout_holding_load, serout_holding_reg, serout_holding_full_reg, serout_shift_reg, serout_bitcount_reg, serial_out_reg, twotone_reg, audf0_pulse, audf1_pulse, serial_clock_reset, initmode)
@@ -1208,7 +1248,8 @@ BEGIN
 	sio_in_next <= sio_in2_reg;
 		
 	waiting_for_start_bit <= '1' when serin_bitcount_reg = X"9" else '0';
-	process(serin_enable_delayed,serin_clock_last_reg,serin_clock_reg, sio_in_reg, serin_reg,serin_shift_reg, serin_bitcount_reg, serial_ip_overrun_reg, serial_ip_framing_reg, skrest_write, irqst_reg, skctl_reg, waiting_for_start_bit, serial_clock_reset, initmode)
+	serin_byte_done <= serial_ip_ready_interrupt;
+	process(serin_enable_delayed,serin_clock_last_reg,serin_clock_reg, sio_in_reg, serin_reg,serin_shift_reg, serin_bitcount_reg, serial_ip_overrun_reg, serial_ip_framing_reg, skrest_write, irqst_reg, skctl_reg, waiting_for_start_bit, serial_clock_reset, initmode, fifo_active, fifo_full, fifo_pop, fifo_head)
 	begin
 		serin_clock_next <= serin_clock_reg;
 		serin_clock_last_next <= serin_clock_reg;
@@ -1240,21 +1281,29 @@ BEGIN
 				serin_shift_next <= sio_in_reg&serin_shift_reg(9 downto 1);
 			
 				if (serin_bitcount_reg = X"0") then -- full byte
-					serin_next <= serin_shift_reg(9 downto 2); -- not shifted yet
-					
 					serin_bitcount_next <= X"9"; -- next... no disable for serial input, always happening.
 					
 					-- irq to alert new data avilable
 					serial_ip_ready_interrupt <= '1';
-					
-					-- flag up overrun
-					if (irqst_reg(5) = '0') then -- if interrupt bit not cleared yet...
-						serial_ip_overrun_next <= '1';
-					end if;				
-					
-					-- flag up framing problem (stop bit is 1 - pull from sio since reg not yet shifted)
-					if (sio_in_reg='0') then
-						serial_ip_framing_next <= '1';
+
+					if (fifo_active = '0') then
+						serin_next <= serin_shift_reg(9 downto 2); -- not shifted yet
+
+						-- flag up overrun
+						if (irqst_reg(5) = '0') then -- if interrupt bit not cleared yet...
+							serial_ip_overrun_next <= '1';
+						end if;				
+						
+						-- flag up framing problem (stop bit is 1 - pull from sio since reg not yet shifted)
+						if (sio_in_reg='0') then
+							serial_ip_framing_next <= '1';
+						end if;
+					else
+						-- SIO FIFO: the byte goes into the FIFO (sio_fifo block); overrun is a full
+						-- FIFO, and a framing error is flagged when its byte is read
+						if (fifo_full = '1') then
+							serial_ip_overrun_next <= '1';
+						end if;
 					end if;
 				else			
 					serin_bitcount_next <= std_logic_vector(unsigned(serin_bitcount_reg)-1);
@@ -1262,6 +1311,14 @@ BEGIN
 			end if;
 		end if;
 		
+		-- SIO FIFO: a read of SERIN takes the head byte; reading an empty FIFO then gives it again
+		if (fifo_pop = '1') then
+			serin_next <= fifo_head(7 downto 0);
+			if (fifo_head(8) = '1') then
+				serial_ip_framing_next <= '1';
+			end if;
+		end if;
+
 		if (skrest_write = '1') then
 			serial_ip_overrun_next <= '0';
 			serial_ip_framing_next <= '0';
@@ -1470,6 +1527,237 @@ end generate;
 	-- dump transistors: slow pot scan mode and no scan in progress
 	pot_reset <= pot_reset_reg and not(skctl_reg(2));
 		
+	---------------------------------------------------------------------------
+	-- SIO receive FIFO (sio_fifo_spec.md)
+	--   BASIC: in use while AUDF4 = 0 and AUDF3 < border (border 0 = never); invisible to
+	--          software: SERIN reads take bytes from the FIFO, IRQST bit 5 follows it live
+	--   FAST:  SIOCTL bit 0 (RX) / bit 1 (TX): the shift registers are clocked from the
+	--          fine divisor, CLK/(2(SIODIV+1)) a bit; bit 2 threshold IRQ; bit 3 LEVEL at $D20B
+	--   Registers (SIO_EXT_ADDR): 0 the $D20C command (Simius): $3F nothing (the config
+	--   window), $00-$7F flush, %10aaaaaa border, %11aaaaaa border and default;
+	--   1 SIOBORDER (the default, also sets the border); 2 SIOCTL (bit 7: flush strobe);
+	--   3 SIODIV; 4 SIOTHR
+	---------------------------------------------------------------------------
+	fifo_on : if SIO_FIFO_DEPTH_LOG2 > 0 generate
+		constant L : natural := SIO_FIFO_DEPTH_LOG2;
+		type fifo_ram_t is array (0 to 2**L-1) of std_logic_vector(8 downto 0);
+		signal fifo_ram : fifo_ram_t;
+		signal ram_q : std_logic_vector(8 downto 0);
+
+		signal wr_ptr_reg, wr_ptr_next : unsigned(L downto 0);
+		signal rd_ptr_reg, rd_ptr_next : unsigned(L downto 0);
+		signal level : unsigned(L downto 0);
+		signal fifo_write : std_logic;
+		signal flush : std_logic;
+
+		signal active_reg, active_next : std_logic;
+		signal border_reg, border_next : std_logic_vector(5 downto 0);
+		signal default_reg, default_next : std_logic_vector(5 downto 0);
+		signal ctl_reg, ctl_next : std_logic_vector(3 downto 0);
+		signal div_reg, div_next : std_logic_vector(7 downto 0);
+		signal thr_reg, thr_next : std_logic_vector(7 downto 0);
+		signal fcnt_reg, fcnt_next : unsigned(7 downto 0);
+		signal idle_reg, idle_next : unsigned(5 downto 0);
+		signal frcnt_reg, frcnt_next : unsigned(7 downto 0);
+		signal idle_tick : std_logic;
+		signal border_hit : std_logic;
+		signal thr_hit : std_logic;
+	begin
+		process(clk,reset_n)
+		begin
+			if (reset_n='0') then
+				wr_ptr_reg <= (others=>'0');
+				rd_ptr_reg <= (others=>'0');
+				active_reg <= '0';
+				border_reg <= (others=>'0');
+				default_reg <= (others=>'0');
+				ctl_reg <= (others=>'0');
+				div_reg <= (others=>'0');
+				thr_reg <= (others=>'0');
+				fcnt_reg <= (others=>'0');
+				idle_reg <= (others=>'0');
+				frcnt_reg <= (others=>'0');
+			elsif (clk'event and clk='1') then
+				wr_ptr_reg <= wr_ptr_next;
+				rd_ptr_reg <= rd_ptr_next;
+				active_reg <= active_next;
+				border_reg <= border_next;
+				default_reg <= default_next;
+				ctl_reg <= ctl_next;
+				div_reg <= div_next;
+				thr_reg <= thr_next;
+				fcnt_reg <= fcnt_next;
+				idle_reg <= idle_next;
+				frcnt_reg <= frcnt_next;
+			end if;
+		end process;
+
+		-- one M9K: write port from the shift register, read port at the read pointer
+		-- (registered: the head byte is there two clocks after a pop or a write to an empty FIFO)
+		process(clk)
+		begin
+			if (clk'event and clk='1') then
+				if (fifo_write='1') then
+					fifo_ram(to_integer(wr_ptr_reg(L-1 downto 0))) <= (not(sio_in_reg)) & serin_shift_reg(9 downto 2);
+				end if;
+				ram_q <= fifo_ram(to_integer(rd_ptr_reg(L-1 downto 0)));
+			end if;
+		end process;
+
+		level <= wr_ptr_reg - rd_ptr_reg;
+		fifo_empty <= '1' when level = 0 else '0';
+		fifo_full <= level(L);
+		fifo_head <= ram_q;
+		fifo_active <= active_reg;
+
+		fifo_write <= serin_byte_done and active_reg and not(level(L));
+		fifo_pop <= SERIN_POP and active_reg and not(fifo_empty);
+
+		fast_rx <= ctl_reg(0);
+		fast_tx <= ctl_reg(1);
+		fifo_level_vis <= ctl_reg(3);
+		fifo_level_sat <= std_logic_vector(level(7 downto 0)) when level < 256 else x"FF";
+
+		-- BASIC: AUDF4 ($D206) = 0 and AUDF3 ($D204) below the border
+		border_hit <= '1' when audf3_reg = x"00" and unsigned(audf2_reg) < resize(unsigned(border_reg), 8) else '0';
+
+		-- the register writes, flushes and the mode
+		process(SIO_EXT_WE, SIO_EXT_ADDR, data_in, initmode, border_reg, default_reg, ctl_reg, div_reg, thr_reg)
+		begin
+			border_next <= border_reg;
+			default_next <= default_reg;
+			ctl_next <= ctl_reg;
+			div_next <= div_reg;
+			thr_next <= thr_reg;
+			flush <= initmode;
+
+			if (SIO_EXT_WE = '1') then
+				case SIO_EXT_ADDR is
+					when "000" =>   -- $D20C
+						if (data_in(7) = '0') then
+							if (data_in /= x"3F") then -- $3F only opens the config window
+								flush <= '1';
+							end if;
+						else
+							border_next <= data_in(5 downto 0);
+							if (data_in(6) = '1') then
+								default_next <= data_in(5 downto 0);
+							end if;
+						end if;
+					when "001" =>   -- SIOBORDER
+						default_next <= data_in(5 downto 0);
+						border_next <= data_in(5 downto 0);
+					when "010" =>   -- SIOCTL
+						ctl_next <= data_in(3 downto 0);
+						flush <= data_in(7);
+					when "011" =>
+						div_next <= data_in;
+					when "100" =>
+						thr_next <= data_in;
+					when others =>
+				end case;
+			end if;
+
+		end process;
+
+		-- the pointers and the mode (flush comes from the process above)
+		process(flush, wr_ptr_reg, rd_ptr_reg, fifo_write, fifo_pop, level, active_reg, ctl_reg, border_hit)
+			variable wr_ptr_new : unsigned(L downto 0);
+		begin
+			wr_ptr_new := wr_ptr_reg;
+			if (fifo_write = '1') then
+				wr_ptr_new := wr_ptr_reg + 1;
+			end if;
+			wr_ptr_next <= wr_ptr_new;
+
+			rd_ptr_next <= rd_ptr_reg;
+			if (fifo_pop = '1') then
+				rd_ptr_next <= rd_ptr_reg + 1;
+			end if;
+			if (flush = '1') then
+				rd_ptr_next <= wr_ptr_new;
+			end if;
+
+			-- the mode only changes while the FIFO is empty, so no byte is ever stranded in it
+			active_next <= active_reg;
+			if (level = 0 and fifo_write = '0') then
+				active_next <= ctl_reg(0) or border_hit;
+			end if;
+		end process;
+
+		-- FAST: the fine divisor, one pulse every SIODIV+1 clocks (two per bit); held while
+		-- an async receive waits for its start bit, so the first sample lands mid-bit
+		process(fcnt_reg, div_reg, ctl_reg, async_serial_reset)
+		begin
+			fcnt_next <= fcnt_reg;
+			fast_pulse <= '0';
+			if ((ctl_reg(0) or ctl_reg(1)) = '1') then
+				if (async_serial_reset = '1' and ctl_reg(0) = '1') then
+					fcnt_next <= unsigned(div_reg);
+				elsif (fcnt_reg = 0) then
+					fast_pulse <= '1';
+					fcnt_next <= unsigned(div_reg);
+				else
+					fcnt_next <= fcnt_reg - 1;
+				end if;
+			end if;
+		end process;
+
+		-- idle: 32 half-bit ticks (16 bit times) since the last byte. The receive clock
+		-- stops while the line waits for a start bit, so the ticks come from a free-running
+		-- copy of the fine divisor (FAST RX), or the 15 kHz clock otherwise (about 2 ms)
+		process(frcnt_reg, div_reg)
+		begin
+			idle_tick <= '0';
+			if (frcnt_reg = 0) then
+				idle_tick <= '1';
+				frcnt_next <= unsigned(div_reg);
+			else
+				frcnt_next <= frcnt_reg - 1;
+			end if;
+		end process;
+
+		process(idle_reg, fifo_write, idle_tick, enable_15, ctl_reg)
+			variable t : std_logic;
+		begin
+			if (ctl_reg(0) = '1') then t := idle_tick; else t := enable_15; end if;
+			idle_next <= idle_reg;
+			if (fifo_write = '1') then
+				idle_next <= (others=>'0');
+			elsif (t = '1' and idle_reg(5) = '0') then
+				idle_next <= idle_reg + 1;
+			end if;
+		end process;
+
+		-- IRQST bit 5: any byte, or (threshold mode) LEVEL >= SIOTHR or a waiting tail
+		thr_hit <= '1' when level >= resize(unsigned(thr_reg), L+1) else '0';
+		fifo_irq <= not(fifo_empty) and (not(ctl_reg(2)) or thr_hit or idle_reg(5));
+
+		process(SIO_EXT_ADDR, default_reg, ctl_reg, div_reg, thr_reg)
+		begin
+			case SIO_EXT_ADDR is
+				when "001" => SIO_EXT_DO <= "00" & default_reg;
+				when "010" => SIO_EXT_DO <= "0000" & ctl_reg;
+				when "011" => SIO_EXT_DO <= div_reg;
+				when "100" => SIO_EXT_DO <= thr_reg;
+				when others => SIO_EXT_DO <= x"FF";
+			end case;
+		end process;
+	end generate fifo_on;
+
+	fifo_off : if SIO_FIFO_DEPTH_LOG2 = 0 generate
+		fifo_active <= '0';
+		fifo_empty <= '1';
+		fifo_full <= '0';
+		fifo_pop <= '0';
+		fifo_head <= (others=>'0');
+		fifo_irq <= '0';
+		fifo_level_vis <= '0';
+		fifo_level_sat <= (others=>'0');
+		fast_rx <= '0';
+		fast_tx <= '0';
+		fast_pulse <= '0';
+		SIO_EXT_DO <= x"FF";
+	end generate fifo_off;
+
 END vhdl;
-
-
