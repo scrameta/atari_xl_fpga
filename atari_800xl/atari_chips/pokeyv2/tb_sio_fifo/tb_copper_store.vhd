@@ -1,4 +1,4 @@
--- GHDL testbench for the copper's STORE / STOREA (copper_store_ext.md)
+-- GHDL testbench for the copper's STORE / STOREA (copper_spec.md v0.8, section 3.3)
 --   ghdl -a --std=08 -frelaxed sample/copper.vhdl tb_copper_store.vhd
 --   ghdl --elab-run --std=08 -frelaxed tb_copper_store
 -- A behavioural sample RAM and register bus; reads of $0D return the next byte of a
