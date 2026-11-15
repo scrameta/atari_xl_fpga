@@ -50,6 +50,9 @@
 --   11000111 lo hi    CALL addr     (until RET)
 --   11001000          RET
 --   1100101p r m      WAITBIT/WAITCLR: stall while (reg & m) /= 0 (p=0) or = 0 (p=1)
+--   1100110a r        STORE r (a=0) / STOREA r (a=1): RAM[R15:R14] <= register base+r,
+--                     R15:R14 += 1; STOREA also ACC = ACC + value + C, C = carry out.
+--                     A pointer in the context area stops the thread with its error flag.
 --   11010sss          SIGNAL s
 --   11100ttt lo hi    FORK t,addr   (with this thread's base)
 --   11101ttt          KILL t
@@ -144,7 +147,8 @@ end entity;
 architecture vhdl of copper is
   type state_t is (st_idle, st_init, st_par, st_tick, st_tickw, st_load, st_fetch, st_opnd, st_exec,
                    st_chk, st_bus, st_busr, st_reg, st_regw, st_tab, st_waitw, st_push, st_pop, st_next,
-                   st_after, st_save);
+                   st_after, st_save,
+                   st_sp, st_sw, st_spw);   -- STORE: read the pointer, write the byte, write the pointer
   signal state_reg, state_next : state_t := st_idle;
 
   constant BUDGET : unsigned(3 downto 0) := to_unsigned(15, 4);   -- 16 instructions a slice
@@ -224,6 +228,8 @@ architecture vhdl of copper is
   signal hdr_off  : unsigned(2 downto 0);          -- load/save: header byte 0, 1, 3, 4, 5, 6
   signal rn       : std_logic_vector(3 downto 0);  -- STA/LDA/ADD/SUB/DJNZ register
   signal is_wr    : boolean;                       -- MOVE or MOVA
+  signal is_store : boolean;                       -- STORE or STOREA
+  signal ptr_inc  : unsigned(7 downto 0);          -- STORE: R14 + 1 (st_sw) or R15 + 1 (st_spw)
   signal st_rest  : boolean;                       -- the latched start's thread is at rest
   signal ca       : natural range 0 to 15;         -- host register 0..9, 15 = not the copper's
   signal frozen   : std_logic;                     -- run = 0 and no thread loaded
@@ -264,6 +270,7 @@ architecture vhdl of copper is
           when x"C0" | x"C4" => return "01";                       -- BASE, WAITL
           when x"C5" => return "11";                               -- REFL lo hi n
           when x"C6" | x"C7" | x"CA" | x"CB" => return "10";       -- JUMP, CALL, WAITBIT/CLR
+          when x"CC" | x"CD" => return "01";                       -- STORE r, STOREA r
           when others =>
             if op(7 downto 3) = "11100" then return "10"; end if;  -- FORK lo hi
             return "00";
@@ -370,14 +377,22 @@ begin
         rdat_reg    <= ram_rdata;
         acc_ok_reg  <= acc_ok;
         baddr_reg   <= std_logic_vector(acc_addr);
-        tadr_reg    <= target + resize(acc_reg, 16);         -- ready by st_tab (op, operands, ACC set in st_exec)
-        if state_reg = st_bus and bus_ack = '1' then brd_reg <= bus_rdata; end if;
+        if is_store then
+          tadr_reg  <= target;                               -- STORE: the pointer, R15:R14 in o2:o1
+        else
+          tadr_reg  <= target + resize(acc_reg, 16);         -- ready by st_tab (op, operands, ACC set in st_exec)
+        end if;
+        if state_reg = st_bus and bus_ack = '1' then brd_reg <= bus_rdata;
+        elsif state_reg = st_chk and acc_ok_reg = '0' then brd_reg <= (others => '0');   -- STORE: not allowed, stores 0
+        end if;
       end if;
     end process;
 
     ------------------------------------------------------------------ decode
     nops     <= nops_of(op_reg);
     is_wr    <= op_reg(7 downto 6) = "00" or op_reg = x"F0";
+    is_store <= op_reg = x"CC" or op_reg = x"CD";
+    ptr_inc  <= unsigned(o2_reg) + 1 when state_reg = st_spw else unsigned(o1_reg) + 1;
     acc_addr <= base_reg + resize(unsigned(op_reg(5 downto 0)), 8) when op_reg(7 downto 6) = "00" else
                 base_reg + unsigned(o1_reg);
     acc_ok   <= allowed(acc_addr, area_en);
@@ -423,11 +438,14 @@ begin
                                    off := '1' & std_logic_vector(d) & std_logic_vector(idx_reg(1 downto 0));
         when st_pop             => ram_req_i <= '1';
                                    off := '1' & std_logic_vector(d) & std_logic_vector(idx_reg(1 downto 0));
+        when st_sp              => ram_req_i <= '1'; off := "01111" & std_logic_vector(idx_reg(0 downto 0));  -- R14, R15
+        when st_spw             => ram_req_i <= '1'; ram_we <= '1'; off := "01111" & std_logic_vector(idx_reg(0 downto 0));
+        when st_sw              => ram_req_i <= idx_reg(0); ram_we <= '1';   -- a clock for tadr_reg first
         when others             => null;
       end case;
       if state_reg = st_fetch or state_reg = st_opnd then
         ram_addr <= std_logic_vector(pc_reg);
-      elsif state_reg = st_tab then
+      elsif state_reg = st_tab or state_reg = st_sw then     -- LDT's table byte, STORE's pointer
         ram_addr <= std_logic_vector(tadr_reg);
       else
         ram_addr <= CTX_HI & thr & off;
@@ -516,7 +534,7 @@ begin
              st_pc_reg, st_b_reg, st_n_reg, pcnt_reg, par_reg, div_reg, tpend_reg, running_reg,
              ready_reg, err_reg, sig_reg, cur_reg, pc_reg, base_reg, depth_reg, rem_reg, budget_reg,
              endsl_reg, acc_reg, c_reg, lock_reg, op_reg, o1_reg, o2_reg, o3_reg, oi_reg, idx_reg,
-             tt_reg, wv_reg, iret_reg, nops, acc_ok_reg, brd_reg, target, refn, is_wr, st_rest,
+             tt_reg, wv_reg, iret_reg, nops, acc_ok_reg, brd_reg, target, refn, is_wr, is_store, ptr_inc, st_rest,
              tick_15k, cpu_we, ca, cpu_di, sig_clear,
              rack_reg, rdat_reg, bus_ack)
       variable period : unsigned(15 downto 0);
@@ -741,7 +759,7 @@ begin
             else
               state_next <= st_pop;
             end if;
-          elsif op_reg = x"CA" or op_reg = x"CB" then           -- WAITBIT, WAITCLR
+          elsif op_reg = x"CA" or op_reg = x"CB" or is_store then  -- WAITBIT, WAITCLR, STORE(A)
             state_next <= st_chk;
           elsif op_reg = x"FF" then                             -- STOP
             ma := 2;
@@ -797,6 +815,9 @@ begin
           state_next <= st_next;                                -- not allowed: MOVE, MOVA, WAITBIT go on
           if acc_ok_reg = '1' then
             state_next <= st_bus;
+          elsif is_store then                                   -- reads 0: STORE stores 0
+            idx_next <= (others => '0');
+            state_next <= st_sp;
           elsif op_reg = x"CB" then                             -- reads 0: WAITCLR stalls
             pc_next <= pc_reg - 3;
             state_next <= st_save;
@@ -804,7 +825,56 @@ begin
 
         when st_bus =>
           if bus_ack = '1' then
-            if is_wr then state_next <= st_next; else state_next <= st_busr; end if;
+            if is_wr then
+              state_next <= st_next;
+            elsif is_store then
+              idx_next <= (others => '0');
+              state_next <= st_sp;
+            else
+              state_next <= st_busr;
+            end if;
+          end if;
+
+        when st_sp =>                                           -- STORE: R14 into o1, R15 into o2
+          if rack_reg = '1' then                                -- (o1, the register, is done with)
+            if idx_reg(0) = '0' then
+              o1_next <= rdat_reg;
+              idx_next <= idx_reg + 1;
+            else
+              o2_next <= rdat_reg;
+              idx_next <= (others => '0');
+              if rdat_reg(7 downto 1) = CTX_HI then             -- into the context area: error
+                ma := 3;
+                state_next <= st_save;
+              else
+                wv_next <= brd_reg;
+                if op_reg(0) = '1' then                         -- STOREA: ACC += value + C
+                  s := ('0' & acc_reg) + ('0' & unsigned(brd_reg));
+                  if c_reg = '1' then s := s + 1; end if;
+                  acc_next <= s(7 downto 0); c_next <= s(8);
+                end if;
+                state_next <= st_sw;
+              end if;
+            end if;
+          end if;
+
+        when st_sw =>                                           -- STORE: the byte, at R15:R14
+          if idx_reg(0) = '0' then
+            idx_next <= idx_reg + 1;                            -- tadr_reg takes the new pointer
+          elsif rack_reg = '1' then
+            wv_next <= std_logic_vector(ptr_inc);               -- R14 + 1
+            idx_next <= (others => '0');
+            state_next <= st_spw;
+          end if;
+
+        when st_spw =>                                          -- STORE: R14 + 1, and R15 + 1 on a carry
+          if rack_reg = '1' then
+            if idx_reg(0) = '0' and o1_reg = x"FF" then
+              wv_next <= std_logic_vector(ptr_inc);             -- R15 + 1
+              idx_next <= idx_reg + 1;
+            else
+              state_next <= st_next;
+            end if;
           end if;
 
         when st_busr =>                                         -- WAITBIT/WAITCLR: the byte read (brd_reg)
