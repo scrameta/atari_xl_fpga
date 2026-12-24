@@ -570,6 +570,7 @@ begin
       variable ma     : natural range 0 to 4;     -- 0 none, 1 start, 2 stop, 3 error, 4 wait (not ready)
       variable mrdy   : boolean;                  -- ... or set ready (the tick)
       variable oh     : std_logic_vector(7 downto 0);
+      variable runv, rdyv : std_logic_vector(7 downto 0);
     begin
       mt := cur_reg; ma := 0; mrdy := false;
       state_next   <= state_reg;
@@ -1005,14 +1006,19 @@ begin
       ---------------------------------------------------------------- the masks
       oh := (others => '0');
       oh(to_integer(mt)) := '1';
+      runv := running_reg; rdyv := ready_reg;
       case ma is
-        when 1 => running_next <= running_reg or oh; ready_next <= ready_reg or oh; err_next <= err_reg and not oh;
-        when 2 => running_next <= running_reg and not oh; ready_next <= ready_reg and not oh;
-        when 3 => running_next <= running_reg and not oh; ready_next <= ready_reg and not oh; err_next <= err_reg or oh;
-        when 4 => ready_next <= ready_reg and not oh;
+        when 1 => runv := runv or oh; rdyv := rdyv or oh; err_next <= err_reg and not oh;
+        when 2 => runv := runv and not oh; rdyv := rdyv and not oh;
+        when 3 => runv := runv and not oh; rdyv := rdyv and not oh; err_next <= err_reg or oh;
+        when 4 => rdyv := rdyv and not oh;
         when others => null;
       end case;
-      if mrdy then ready_next <= ready_reg or oh; end if;
+      if mrdy then rdyv := rdyv or oh; end if;
+      if cpu_we = '1' and ca = 4 then                                    -- CKILL, on top of a change this clock
+        runv := runv and not cpu_di; rdyv := rdyv and not cpu_di;
+      end if;
+      running_next <= runv; ready_next <= rdyv;
 
       ---------------------------------------------------------------- host writes
       if cpu_we = '1' then
@@ -1030,9 +1036,6 @@ begin
             st_b_next <= cbase_reg;
             st_n_next <= pcnt_reg;
             pcnt_next <= (others => '0');
-          when 4 =>
-            running_next <= running_reg and not cpu_di;
-            ready_next <= ready_reg and not cpu_di;
           when 5 => sig_next <= sig_reg and not cpu_di;
           when 6 => tickl_next <= cpu_di;
           when 7 => period_next <= unsigned(cpu_di) & unsigned(tickl_reg);
