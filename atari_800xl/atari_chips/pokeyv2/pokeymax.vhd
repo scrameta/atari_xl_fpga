@@ -58,6 +58,7 @@ ENTITY pokeymax IS
 		enable_adc: integer := 0;
 		enable_routing: integer := 0;
 		enable_copper: integer := 0;
+		enable_sio_fifo: integer := 0;  -- SIO receive FIFO on POKEY 1 (one M9K), see sio_fifo_spec.md
 		paddle_lvds: integer := 0;
 		paddle_comp: integer := 1;
 		enable_iox: integer := 1;
@@ -539,6 +540,13 @@ ARCHITECTURE vhdl OF pokeymax IS
 
 	-- arbitrate copper and 6502
 	signal COPPER_CYCLE : std_logic;      -- the copper has the device bus this cycle
+
+	-- SIO receive FIFO
+	signal SERIN_READ : std_logic;        -- this cycle reads POKEY 1's SERIN (6502 or copper)
+	signal SERIN_POP_REG : std_logic;     -- ... a clock later: the read is done, take the byte
+	signal SIO_EXT_WE : std_logic;
+	signal SIO_EXT_ADDR : std_logic_vector(2 downto 0);
+	signal SIO_EXT_DO : std_logic_vector(7 downto 0);
 	signal AMY_FULL : std_logic;          -- AMY's write FIFO is full: a copper write to it waits
 	signal CPU_AFTER_REG : std_logic;     -- the cycle after a 6502 access: its read data is taken then
 	signal REQUEST : std_logic;
@@ -869,8 +877,12 @@ process(clk,reset_n)
 begin
 	if (reset_n='0') then
 		CPU_AFTER_REG <= '0';
+		SERIN_POP_REG <= '0';
 	elsif (clk'event and clk='1') then
 		CPU_AFTER_REG <= CPU_REQUEST;
+		-- The SIO FIFO pops a clock after the read: the 6502's data is taken in the
+		-- CPU_AFTER_REG cycle (slave_timing's BUS_ACK), the copper's at its ack.
+		SERIN_POP_REG <= SERIN_READ;
 	end if;
 end process;
 
@@ -1000,7 +1012,8 @@ end generate;
 pokey1 : entity work.pokey
 GENERIC MAP
 (
-	custom_keyboard_scan => enable_iox
+	custom_keyboard_scan => enable_iox,
+	SIO_FIFO_DEPTH_LOG2 => 10*enable_sio_fifo
 )
 PORT MAP(CLK => CLK,
 		 ENABLE_179 => ENABLE_CYCLE,
@@ -1028,7 +1041,11 @@ PORT MAP(CLK => CLK,
 		 DATA_OUT => POKEY_DO(0),
 		 keyboard_scan => KEYBOARD_SCAN,
 		 keyboard_scan_enable => KEYBOARD_SCAN_ENABLE,
-		 keyboard_scan_update => KEYBOARD_SCAN_UPDATE
+		 keyboard_scan_update => KEYBOARD_SCAN_UPDATE,
+		 SERIN_POP => SERIN_POP_REG,
+		 SIO_EXT_WE => SIO_EXT_WE,
+		 SIO_EXT_ADDR => SIO_EXT_ADDR,
+		 SIO_EXT_DO => SIO_EXT_DO
 		);
 -- One dc blocker datapath shared by all channels (pokey, psg, sio adc)
 shared_dc_blocker : entity work.dc_blocker_shared
@@ -1427,6 +1444,14 @@ covox_off : if enable_covox=0 generate
 	ADPCM_STEP_REQUEST <= '0';
 end generate covox_off;
 
+-- no sample engine, no copper: keep the shared register-bus arbiter's copper input defined
+copper_bus_off : if enable_sample=0 generate
+	COPPER_REQUEST <= '0';
+	COPPER_ADDR <= (others=>'0');
+	COPPER_WRITE_ENABLE <= '0';
+	COPPER_DO <= (others=>'0');
+end generate copper_bus_off;
+
 covox_on : if enable_covox=1 and enable_sample=0 generate 
 	SAMPLE_IRQ <= '0';
 	ADPCM_STEP_REQUEST <= '0';
@@ -1604,6 +1629,25 @@ end process;
 -- its second half: CAPABILITY2 at $D220, RESTRICT2 at $D221 (offset C stays CONFIG, as everywhere)
 CONFIG_PAGE2 <= '1' when ADDR_IN(7 downto 4)="0010" and addr_decoded4(12)='0' else '0';			
 
+-- SIO FIFO registers in the config space: the $D20C command (offset C everywhere),
+-- SIOBORDER $D21A, SIOCTL/SIODIV/SIOTHR $D222-$D224
+process(addr_decoded4, CONFIG_PAGE2, CONFIG_WRITE_ENABLE)
+begin
+	SIO_EXT_ADDR <= "111";
+	if (addr_decoded4(12)='1') then
+		SIO_EXT_ADDR <= "000";
+	elsif (CONFIG_PAGE2='0' and addr_decoded4(10)='1') then
+		SIO_EXT_ADDR <= "001";
+	elsif (CONFIG_PAGE2='1' and addr_decoded4(2)='1') then
+		SIO_EXT_ADDR <= "010";
+	elsif (CONFIG_PAGE2='1' and addr_decoded4(3)='1') then
+		SIO_EXT_ADDR <= "011";
+	elsif (CONFIG_PAGE2='1' and addr_decoded4(4)='1') then
+		SIO_EXT_ADDR <= "100";
+	end if;
+end process;
+SIO_EXT_WE <= CONFIG_WRITE_ENABLE when SIO_EXT_ADDR /= "111" and enable_sio_fifo=1 else '0';
+
 process(
 	DEVICE_ADDR,
 	POKEY_DO,
@@ -1615,7 +1659,7 @@ process(
 	write_n,
 	request,
 	RESTRICT_CAPABILITY_REG, readreq_s, writereq_s,
-	COPPER_CYCLE
+	COPPER_CYCLE, ADDR_IN
 	)
 	variable writereq : std_logic;
 	variable readreq : std_logic;
@@ -1686,6 +1730,12 @@ begin
 
 	readreq_s <= readreq and enable_region;
 	writereq_s <= writereq and enable_region;
+
+	-- a read of POKEY 1's SERIN (offset D): POKEY 1 itself or a 6502 read folded onto it
+	SERIN_READ <= '0';
+	if (readreq='1' and ADDR_IN(3 downto 0)=x"D" and enable_region='0' and (COPPER_CYCLE='0' or DEVICE_ADDR="0000")) then
+		SERIN_READ <= '1';
+	end if;
 
 	if enable_region='0' then
 		DO_MUX <= POKEY_DO(0);
@@ -1990,7 +2040,7 @@ RESTRICT_CAPABILITY_REG,
 CHANNEL_EN_REG,
 PAL_REG,
 MIX_SEL1_REG, MIX_SEL2_REG,
-CONFIG_PAGE2, RESTRICT2_REG
+CONFIG_PAGE2, RESTRICT2_REG, SIO_EXT_DO
 )
 	variable ACTUAL_CAPABILITY : std_logic_vector(7 downto 0);
 	variable CAPABILITY2 : std_logic_vector(7 downto 0);
@@ -2126,6 +2176,10 @@ begin
 		CONFIG_DO <= x"01";
 	end if;		
 
+	if (enable_sio_fifo=1 and addr_decoded4(10)='1') then
+		CONFIG_DO <= SIO_EXT_DO;            -- SIOBORDER
+	end if;
+
 	if enable_flash=1 then 
 		if (addr_decoded4(11)='1') then
 			CONFIG_DO((flash_addr_bits-16)+4 downto 3) <= CPU_FLASH_ADDR_REG(flash_addr_bits+1 downto 16);
@@ -2162,12 +2216,16 @@ begin
 		CAPABILITY2(0) := to_sl(enable_amy=1) and RESTRICT_CAPABILITY_REG(5);
 		CAPABILITY2(1) := to_sl(enable_copper=1 and enable_sample=1) and RESTRICT_CAPABILITY_REG(4) and RESTRICT2_REG;
 		CAPABILITY2(2) := to_sl(enable_sample=1 and sample_ram_size=65536);
+		CAPABILITY2(3) := to_sl(enable_sio_fifo=1);     -- SIO receive FIFO (not gated by RESTRICT)
 		CONFIG_DO <= (others=>'1');
 		if (addr_decoded4(0)='1') then
 			CONFIG_DO <= CAPABILITY2;           -- bit 0 AMY, bit 1 copper, bit 2 64 KiB sample RAM
 		end if;
 		if (addr_decoded4(1)='1') then
 			CONFIG_DO <= "0000000" & RESTRICT2_REG;
+		end if;
+		if (enable_sio_fifo=1 and (addr_decoded4(2)='1' or addr_decoded4(3)='1' or addr_decoded4(4)='1')) then
+			CONFIG_DO <= SIO_EXT_DO;          -- SIOCTL, SIODIV, SIOTHR
 		end if;
 	end if;
 end process;

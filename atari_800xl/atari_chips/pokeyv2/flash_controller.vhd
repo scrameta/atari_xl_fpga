@@ -131,6 +131,7 @@ ARCHITECTURE vhdl OF flash_controller IS
 	signal flash_write_next : std_logic;
 	signal flash_write_reg : std_logic;
 	signal flash_waitrequest : std_logic;
+	signal flash_waitrequest_reg : std_logic;
 	signal flash_do : std_logic_vector(31 downto 0);
 	
 	signal flash_do_next : std_logic_vector(31 downto 0);
@@ -244,6 +245,7 @@ BEGIN
 			flash_complete_reg <= (others=>'0');
 			flash_write_reg <= '0';
 			flash_read_reg <= '0';
+			flash_waitrequest_reg <= '0';
 		elsif (clk'event and clk='1') then
 			state_reg <= state_next;
 			request_addr_reg <= request_addr_next;
@@ -255,6 +257,7 @@ BEGIN
 			flash_complete_reg <= flash_complete_next;
 			flash_write_reg <= flash_write_next;
 			flash_read_reg <= flash_read_next;
+			flash_waitrequest_reg <= flash_waitrequest;
 		end if;
 	end process;
 
@@ -278,7 +281,7 @@ BEGIN
 		req_masked, req_addr,
 		flash_req1_data_in, flash_req1_write_n, flash_req1_addr_config,
 
-		flash_readvalid, flash_waitrequest,
+		flash_readvalid, flash_waitrequest, flash_waitrequest_reg,
 
 		flash_write_reg, flash_read_reg,
 
@@ -310,6 +313,11 @@ BEGIN
 			end if;
 		end loop;
 
+		-- the access finished at the last clock (flash_do_reg has the read data)
+		if (state_reg=state_delay) then
+			complete <= '1';
+		end if;
+
 		-- rotate the token to the next enabled requester
 		update_robin <= complete;
 		if (update_robin='1') then
@@ -324,19 +332,20 @@ BEGIN
 
 		case state_reg is
 		when state_idle=>
-			if (or_reduce(robin_reg and req_masked)='1') then
-				request_addr_next <= addr;
-				request_di_next <= flash_req1_data_in;
+			-- loaded on every idle clock, not only on a grant: nothing uses them until
+			-- the access starts, and their enable must not wait for the requests (the
+			-- ADPCM one is decoded in CLK_SLOW logic)
+			request_addr_next <= addr;
+			request_di_next <= flash_req1_data_in;
+			output_next <= robin_reg;
+			device_next <= device;
 
+			if (or_reduce(robin_reg and req_masked)='1') then
 				if (robin_reg(0)='1' and req_enable(0)='1' and flash_req1_write_n='0') then --write
 					state_next <= state_write;
 				else
 					state_next <= state_read;
 				end if;
-
-				output_next <= robin_reg;
-
-				device_next <= device;
 			else
 				update_robin <= '1';
 			end if;
@@ -348,7 +357,6 @@ BEGIN
 				flash_read_next <= '0';
 			end if;
 			if (flash_readvalid = '1') then
-				complete <= '1';
 				state_next <= state_delay;
 			end if;
 		when state_write=>
@@ -357,7 +365,6 @@ BEGIN
 		when state_write_wait=>
 			if (flash_waitrequest='0') then
 				flash_write_next <= '0';
-				complete <= '1';
 				state_next <= state_delay;
 			end if;
 		when state_delay=>
@@ -367,7 +374,9 @@ BEGIN
 		when state_delay3=>
 			state_next <= state_delay4; 
 		when state_delay4=>
-			if (flash_waitrequest='0') then
+			-- registered: waitrequest comes from falling edge registers, half a clock away.
+			-- The strobes have been low since state_delay, so it can't rise again here.
+			if (flash_waitrequest_reg='0') then
 				state_next <= state_idle; 
 			end if;
 		when others=>
@@ -404,17 +413,32 @@ BEGIN
 	end process;
 
 	-- register complete
+	-- complete is decoded from the state, a clock after the access finished: the flash
+	-- block's waitrequest comes from falling edge registers, so it must not go on through
+	-- the data and complete registers (and never straight into the CLK_SLOW ones).
+	-- CLK_SLOW is CLK/2 in phase: holding complete for 2 clocks (output_reg is stable until
+	-- the next grant) gives exactly one CLK_SLOW clock, whichever half the access ended in.
+	-- A slow client sees it at the latest after state_delay2 and answers (request dropped or
+	-- next address) one CLK_SLOW clock on, at the end of state_delay4: in time for state_idle.
 	flash_complete_next <= output_reg and req_enable and (8 downto 0=>complete);
-	flash_complete_slow_next <= flash_complete_next or flash_complete_reg;
-	process(flash_do_reg,flash_do,complete)
+	process(output_reg,state_reg)
 	begin
-		flash_do_next <= flash_do_reg;
-		flash_do_slow_next <= flash_do_reg;
-		if (complete='1') then
-			flash_do_next <= flash_do;
-			flash_do_slow_next <= flash_do;
+		flash_complete_slow_next <= (others=>'0');
+		if (state_reg=state_delay or state_reg=state_delay2) then
+			flash_complete_slow_next <= output_reg and req_enable;
 		end if;
 	end process;
+
+	-- read data: follows the flash while reading, so it holds the word that was valid at the
+	-- end. Its enable only depends on the state.
+	process(flash_do_reg,flash_do,state_reg)
+	begin
+		flash_do_next <= flash_do_reg;
+		if (state_reg=state_read_wait) then
+			flash_do_next <= flash_do;
+		end if;
+	end process;
+	flash_do_slow_next <= flash_do_reg;
 
 	-- mux on who requested
 	flash_req_complete <= flash_complete_reg;

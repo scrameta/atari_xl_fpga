@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""copper.py - behavioural model of the PokeyMAX copper (copper_spec.md v0.7), and a small
+"""copper.py - behavioural model of the PokeyMAX copper (copper_spec.md v0.8), and a small
 assembler. The model follows copper.vhd's scheduling (round robin, 16-instruction
 slices, tail calls, starts served between instructions), so the two give the same register
 writes in the same order.
@@ -22,6 +22,9 @@ copper++ (per thread: ACC, carry C, R0-R15 in the context area; Z means ACC = 0)
   F8 lo hi  LDT addr      ACC = RAM[addr + ACC]
   F9 lo hi  JZ addr       (ACC = 0)    FA JNZ    FB JC    FC JNC
   FD lo hi n DJNZ addr,Rn Rn -= 1; jump if Rn != 0
+  CC r      STORE r       RAM[R15:R14] = register base+r (0 if the copper may not read it), then
+                          R15:R14 += 1; a pointer in $0000-$01FF stops the thread: error
+  CD r      STOREA r      the same, and ACC += that byte + C, C = carry
   C1        LOCK          the slice doesn't end at the instruction budget (until UNLOCK,
   C2        UNLOCK        or the end of the slice: a WAIT, a stall or STOP ends a lock)"""
 
@@ -44,7 +47,7 @@ def nops(op):
     if op >> 6 == 0: return 1
     if op >> 6 == 1: return 0
     if op >> 6 == 2: return 2
-    if op in (0xC0, 0xC4): return 1
+    if op in (0xC0, 0xC4, 0xCC, 0xCD): return 1
     if op == 0xC5: return 3
     if op in (0xC6, 0xC7, 0xCA, 0xCB): return 2
     if op >> 3 == 0b11100: return 2
@@ -61,10 +64,12 @@ class Thread:
 
 
 class Model:
-    def __init__(self, ram, area_en=0x1FF, regs=None, ctx_page=0xFF):
-        self.ram = ram                    # bytearray(65536); the context page is modelled separately
+    def __init__(self, ram, area_en=0x1FF, regs=None):
+        self.ram = ram                    # bytearray(65536); the context area ($0000-$01FF) is modelled separately
         self.area_en = area_en
         self.regs = dict(regs or {})      # bus read-back: what the copper's reads see
+        self.on_read = {}                 # {register: function() -> byte}, for one whose reads have
+                                          # a side effect (SERIN taking a byte from the FIFO)
         self.th = [Thread() for _ in range(8)]
         self.running = 0; self.ready = 0; self.err = 0; self.sig = 0
         self.cur = 0
@@ -132,6 +137,10 @@ class Model:
             self.writes.append((self.tick, a, v))
             if a != 0xC0: self.regs[a] = v        # $C0 (AMY) reads STATUS, not the command
 
+    def read(self, a):
+        if not allowed(a, self.area_en): return 0
+        return self.on_read[a]() & 255 if a in self.on_read else self.regs.get(a, 0)
+
     def fail(self, bit):
         self.err |= bit; self.running &= ~bit; self.ready &= ~bit
 
@@ -142,7 +151,7 @@ class Model:
         ipc = th.pc
         op = self.fetch(th)
         o = [self.fetch(th) for _ in range(nops(op))]
-        if 0xF0 <= op <= 0xFD or op in (0xC1, 0xC2): self.ppops += 1
+        if 0xF0 <= op <= 0xFD or op in (0xC1, 0xC2, 0xCC, 0xCD): self.ppops += 1
         top = op >> 6
         if top == 0:                                    # MOVE
             self.write((th.base + (op & 63)) & 255, o[0]); self.count(th)
@@ -175,11 +184,21 @@ class Model:
                 self.fail(bit); return 'save'
             th.pc, th.rem = th.stack.pop(); self.ramacc += 3
         elif op in (0xCA, 0xCB):                        # WAITBIT / WAITCLR
-            a = (th.base + o[0]) & 255
-            v = self.regs.get(a, 0) if allowed(a, self.area_en) else 0
+            v = self.read((th.base + o[0]) & 255)
             stall = (v & o[1]) != 0 if op == 0xCA else (v & o[1]) == 0
             if stall:
                 th.pc = ipc; return 'stall'
+            self.count(th)
+        elif op in (0xCC, 0xCD):                        # STORE / STOREA
+            v = self.read((th.base + o[0]) & 255)
+            p = th.r[15] << 8 | th.r[14]; self.ramacc += 2
+            if p < 0x200:                               # the context area
+                self.fail(bit); return 'save'
+            self.ram[p] = v
+            self.ramacc += 3 if th.r[14] == 0xFF else 2
+            p = (p + 1) & 0xFFFF; th.r[14] = p & 255; th.r[15] = p >> 8
+            if op == 0xCD:
+                s = th.acc + v + th.c; th.c = s > 255; th.acc = s & 255
             self.count(th)
         elif op == 0xFF:
             self.running &= ~bit; self.ready &= ~bit; return 'save'
@@ -324,6 +343,8 @@ class Asm:
     def ret(self): self.b += [0xC8]
     def waitbit(self, r, m): self.b += [0xCA, r, m]
     def waitclr(self, r, m): self.b += [0xCB, r, m]
+    def store(self, r): self.b += [0xCC, r]
+    def storea(self, r): self.b += [0xCD, r]
     def signal(self, s): self.b += [0xD0 | s]
     def fork(self, t, x): self.b += [0xE0 | t] + self._addr(x)
     def kill(self, t): self.b += [0xE8 | t]
