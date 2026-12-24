@@ -61,8 +61,8 @@ class Thread:
 
 
 class Model:
-    def __init__(self, ram, area_en=0x1FF, regs=None, ctx_page=0xFF):
-        self.ram = ram                    # bytearray(65536); the context page is modelled separately
+    def __init__(self, ram, area_en=0x1FF, regs=None):
+        self.ram = ram                    # bytearray(65536); the context area ($0000-$01FF) is modelled separately
         self.area_en = area_en
         self.regs = dict(regs or {})      # bus read-back: what the copper's reads see
         self.th = [Thread() for _ in range(8)]

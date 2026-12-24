@@ -106,7 +106,7 @@ use ieee.numeric_std.all;
 entity copper is
   generic (
     ENABLE   : boolean := true;
-    CTX_ADDR : natural := 16#FE00#;                   -- context area: $FE00-$FFFF (512-byte aligned)
+    CTX_ADDR : natural := 16#0000#;                   -- context area: $0000-$01FF (512-byte aligned)
     DEFAULT_PERIOD : natural := 312                   -- tick period while CTICK is 0: one PAL frame
   );
   port (

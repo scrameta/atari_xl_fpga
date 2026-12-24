@@ -155,7 +155,10 @@ begin
                     x"F101" &              -- STA R1
                     x"FF");                -- STOP
     -- program 2 at $1100: STORE with the pointer in the context area: error
-    poke(16#1100#, x"F200" & x"F10E" & x"F2FE" & x"F10F" & x"CC0D" & x"FF");
+    poke(16#1100#, x"F200" & x"F10E" & x"F201" & x"F10F" & x"CC0D" & x"FF");
+    -- program 4 at $1300: one STORE at $FE00, one at $FFFF, and one after the wrap: error
+    poke(16#1300#, x"F200" & x"F10E" & x"F2FE" & x"F10F" & x"CC0D" &
+                    x"F2FF" & x"F10E" & x"F2FF" & x"F10F" & x"CC0D" & x"CC0D" & x"FF");
     -- program 3 at $1200: STORE from a protected address ($0C): stores 0, no bus read
     poke(16#1200#, x"F200" & x"F10E" & x"F230" & x"F10F" & x"CC0C" & x"FF");
     mem(16#3000#) := x"AA";
@@ -178,19 +181,30 @@ begin
       c := acc(8);
     end loop;
     check(mem(16#2118#) = x"00", "1: nothing past the end");
-    check(mem(16#FE1E#) = x"18" and mem(16#FE1F#) = x"21", "1: R15:R14 = $2118");
-    check(mem(16#FE11#) = std_logic_vector(acc(7 downto 0)), "1: checksum in R1");
+    check(mem(16#001E#) = x"18" and mem(16#001F#) = x"21", "1: R15:R14 = $2118");
+    check(mem(16#0011#) = std_logic_vector(acc(7 downto 0)), "1: checksum in R1");
     cpu_addr <= std_logic_vector(to_unsigned(25, 5)); tick(2);
     check(cpu_do(0) = '0', "1: no error");
 
     report "2. pointer in the context area";
-    b := mem(16#FE00#);
+    b := mem(16#0100#);
     serin_base <= 1000;
     start(1, 16#1100#);
     wait_stopped(1);
     cpu_addr <= std_logic_vector(to_unsigned(25, 5)); tick(2);
     check(cpu_do(1) = '1', "2: thread 1 error flag");
-    check(mem(16#FE00#) = b, "2: context not written");
+    check(mem(16#0100#) = b, "2: context not written");
+
+    report "2b. pointer wraps past $FFFF into the context area";
+    host(21, 3);             -- CCTRL: run, STOPALL (clears errors)
+    b := mem(16#0000#);
+    a := serin_base + serin_n;
+    start(3, 16#1300#);
+    wait_stopped(3);
+    cpu_addr <= std_logic_vector(to_unsigned(25, 5)); tick(2);
+    check(cpu_do(3) = '1', "2b: thread 3 error flag");
+    check(mem(16#FE00#) = pat(a) and mem(16#FFFF#) = pat(a + 1), "2b: the top of the RAM is free");
+    check(mem(16#0000#) = b, "2b: context not written");
 
     report "3. protected register: stores 0";
     host(21, 3);             -- CCTRL: run, STOPALL (clears errors)
@@ -199,7 +213,7 @@ begin
     wait_stopped(2);
     check(mem(16#3000#) = x"00", "3: 0 stored");
     check(serin_n = a, "3: no bus read");
-    check(mem(16#FE9E#) = x"01" and mem(16#FE9F#) = x"30", "3: pointer + 1");
+    check(mem(16#009E#) = x"01" and mem(16#009F#) = x"30", "3: pointer + 1");
 
     if errors = 0 then report "ALL PASSED"; else report integer'image(errors) & " FAILURES" severity failure; end if;
     done <= true;
