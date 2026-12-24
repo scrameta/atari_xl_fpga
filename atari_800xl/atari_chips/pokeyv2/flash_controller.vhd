@@ -329,19 +329,20 @@ BEGIN
 
 		case state_reg is
 		when state_idle=>
-			if (or_reduce(robin_reg and req_masked)='1') then
-				request_addr_next <= addr;
-				request_di_next <= flash_req1_data_in;
+			-- loaded on every idle clock, not only on a grant: nothing uses them until
+			-- the access starts, and their enable must not wait for the requests (the
+			-- ADPCM one is decoded in CLK_SLOW logic)
+			request_addr_next <= addr;
+			request_di_next <= flash_req1_data_in;
+			output_next <= robin_reg;
+			device_next <= device;
 
+			if (or_reduce(robin_reg and req_masked)='1') then
 				if (robin_reg(0)='1' and req_enable(0)='1' and flash_req1_write_n='0') then --write
 					state_next <= state_write;
 				else
 					state_next <= state_read;
 				end if;
-
-				output_next <= robin_reg;
-
-				device_next <= device;
 			else
 				update_robin <= '1';
 			end if;
