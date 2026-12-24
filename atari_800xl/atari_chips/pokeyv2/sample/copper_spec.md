@@ -310,12 +310,10 @@ st16:   STORE $0D           ; 16 of these, 32 bytes
 
 ## 11. Tools and tests
 
-- **Models and converters** (not in this directory):
-  - a Python model of the instruction set, scheduler and context area;
+- **Models and converters:**
+  - `AMY/players/amy_players_src/copper/copper.py`: a Python model of the instruction set and scheduler, and a small assembler. Both know `STORE`/`STOREA`; `test_store.py` beside it tests them;
   - `amycop.py`, the generic AMY note engine;
-  - `mkcopper.py`: register log → threads → nested-`REF` compression → binary plus a 6502 loader.
-
-  Each needs `STORE`/`STOREA` and the reserved-opcode list from section 3.5 added.
+  - `mkcopper.py` (not in this repo): register log → threads → nested-`REF` compression → binary plus a 6502 loader.
 - `tb_sio_fifo/tb_copper_store.vhd` (GHDL; `tb_sio_fifo/run.sh`) tests `STORE`/`STOREA`:
   - 40 `STOREA`s across a page boundary, with the checksum and the final pointer checked;
   - the context-area error, also for a pointer that wraps past `$FFFF`;
