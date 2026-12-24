@@ -909,6 +909,7 @@ my %variants =
 				"enable_covox" => 1,
 				"enable_sample" => 1,
 				"enable_copper" => 1,
+				"enable_sio_fifo" => 1,
 				"enable_flash" => 1,
 				"enable_spdif" => 1,
 				"enable_ps2" => 1,
@@ -1292,7 +1293,7 @@ foreach my $typeboard (sort keys %variants)
 			}
 			if (exists $spec->{"sio_data_volume"})
 			{
-				$adc_volume = $spec->{"sio_data_volume"}
+				$sio_data_volume = $spec->{"sio_data_volume"}
 			}
 			`./init adc_volume=$adc_volume sio_data_volume=$sio_data_volume`;
 			`rm -f init*.hex`;

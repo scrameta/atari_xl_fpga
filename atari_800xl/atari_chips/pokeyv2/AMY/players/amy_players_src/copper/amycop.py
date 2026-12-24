@@ -26,7 +26,8 @@ engine did). The entries are 5-byte stubs, two pages per Rev C mode: extensions 
 + $300. A start needs the parameters, CADDRL and CSTART, and CADDRH when the page changes.
 CBASE is $C0 (AMY) for every start.
 
-Layout in sample RAM: STUBS ($E000, four pages), tables, then the code. 1 tick = 1 ms
+Layout in sample RAM: STUBS ($E000, four pages), tables, then the code (the copper's context
+area is at $0000-$01FF). 1 tick = 1 ms
 (CTICK = 16 scanlines; retriggers and the release ceiling's decay count 8-tick steps)."""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -314,7 +315,7 @@ class CopperAmy:
     def image(self):
         """(address, bytes): one block, STUBS up to the end of the code"""
         end = TABLES + len(self.tables) + len(self.code)
-        assert end <= 0xFE00, 'runs into the context area'
+        assert end <= 0x10000, 'runs past the end of the sample RAM'
         return STUBS, self.stubs + bytes(self.tables) + self.code
 
     def entry_lo(self, op, i):

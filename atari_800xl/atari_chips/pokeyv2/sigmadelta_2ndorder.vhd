@@ -30,6 +30,9 @@ ARCHITECTURE vhdl OF sigmadelta_2ndorder IS
 	signal ttl2_next : signed(23 downto 1);		
 	signal ttl2_reg : signed(23 downto 1);		
 	
+	signal audinadj_next : unsigned(16 downto 0);
+	signal audinadj_reg : unsigned(16 downto 0);
+
 	signal out_next : std_logic;
 	signal out_reg : std_logic;
 BEGIN
@@ -40,10 +43,12 @@ BEGIN
 			ttl1_reg <= (others=>'0');
 			ttl2_reg <= (others=>'0');
 			out_reg <= '0';
+			audinadj_reg <= (others=>'0');
 		elsif (clk'event and clk='1')  then
 			ttl1_reg <= ttl1_next;
 			ttl2_reg <= ttl2_next;
 			out_reg <= out_next;
+			audinadj_reg <= audinadj_next;
 		end if;
 	end process;
 
@@ -55,8 +60,11 @@ BEGIN
 --c2=	1.00000;
 
 
-	process(audin,out_reg,ttl1_reg,ttl2_reg,enable)
-	   variable audinadj : unsigned(16 downto 0);
+	-- scale the input to 7/8 plus an offset. Registered: AUDIN comes from a slower clock's
+	-- registers, and this adder in front of the two integrators was the worst path
+	audinadj_next <= resize(audin,17) + to_unsigned(4096,17) - resize(audin(15 downto 3) ,17);
+
+	process(audinadj_reg,out_reg,ttl1_reg,ttl2_reg,enable)
 		variable fb : signed(21 downto 0);	
 		variable ttl1_tmp : signed(21 downto 1);
 	begin
@@ -65,8 +73,6 @@ BEGIN
 		ttl2_next <= ttl2_reg;
 		
 		if (enable='1') then	
-			audinadj := resize(audin,17) + to_unsigned(4096,17) - resize(audin(15 downto 3) ,17);
-		
 			fb:=(others=>'0');
 			if (ttl2_reg(23 downto 16)>0) then
 				fb(16) := '1';
@@ -74,7 +80,7 @@ BEGIN
 				fb(16) := '0';
 			end if;
 		
-			ttl1_tmp := ttl1_reg + resize(signed("0"&audinadj),22-1) - (fb(21-1 downto 0));
+			ttl1_tmp := ttl1_reg + resize(signed("0"&audinadj_reg),22-1) - (fb(21-1 downto 0));
 			ttl1_next <= ttl1_tmp;
 
 			ttl2_next <= ttl2_reg + resize(((ttl1_tmp(21-1 downto 1)&"0") - ((fb(21-1 downto 0))+(fb(21-3 downto 0)&"00"))),23);	
