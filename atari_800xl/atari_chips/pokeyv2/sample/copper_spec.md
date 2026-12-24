@@ -1,4 +1,4 @@
-# PokeyMAX copper — spec v0.9
+# PokeyMAX copper — spec v0.10
 
 A small list processor in PokeyMAX's sample engine. It plays register-write programs from sample memory on a timer, so music, sound effects and I/O sequences cost the 6502 nothing per frame. In the spirit of the Amiga copper, it mostly moves values into registers and waits. With the copper++ instructions (an accumulator, 16 registers per thread, tables and branches), it also runs note engines for any chip from a few parameters per note.
 
@@ -9,6 +9,7 @@ Changes from v0.4, the last spec in the repo:
 - **New: `STORE r` and `STOREA r`** read a register into sample RAM through a pointer in R15:R14. With the SIO receive FIFO, the copper can receive whole SIO transfers into sample RAM (section 9). This replaces copper_store_ext.md.
 - `CAPABILITY2` bit 3 and `$D222-$D224` now belong to the SIO FIFO (section 6).
 - **New in v0.9: a tick in exact milliseconds,** `CCTRL` bit 3 (section 5). A `CTICKH` write now also restarts the period.
+- **New in v0.10: pending starts** (section 6). A start to a busy thread no longer holds the start latch until that thread rests. Starts are now served only between slices, and `CKILL` no longer loses another thread's `WAIT` or `STOP` that falls in the same clock.
 - Logic measured with yosys (section 10).
 
 Items marked **[open]** still need a decision. copper_pain_points.md lists further proposals.
@@ -29,7 +30,7 @@ Items marked **[open]** still need a decision. copper_pain_points.md lists furth
 **Notes from a player or a game.** The CPU decides when notes start and stop; the copper runs each note. With 8 threads, up to 8 notes or effects run at once.
 
 - **Note on:** start the channel's thread on the instrument's program. Write `CBASE` (the channel), `CADDRL`, `CADDRH`, up to 8 `CPARAM`s (they arrive in R0–R7: pitch, velocity, anything the program wants), then `CSTART`. Bytes that haven't changed since the last start needn't be written again, except the `CPARAM`s, which are counted afresh for each start.
-- **Note off:** start the same thread at the instrument's release program. A start replaces whatever the thread was waiting in.
+- **Note off:** start the same thread at the instrument's release program. A start replaces whatever the thread was waiting in. It can follow the note on at once: if the note on is still running, the note off becomes the thread's pending start (section 6).
 - The program ends with `STOP`, or the CPU stops it with `CKILL`.
 
 Because register accesses are relative to the base, one program serves every channel:
@@ -183,11 +184,11 @@ Ten registers at the free end of the SAMPLE block:
 
 | Address | Name | Write | Read |
 |---|---|---|---|
-| `$D295` | `CCTRL` | bit 0 run; bit 1 `STOPALL` strobe; bit 2 `SYNC` strobe; bit 3 `MS`: the tick period is in ms | bit 0 run; bit 3 `MS`; bit 5 frozen; bit 6 a start is waiting in the latch; bit 7 a thread has an error |
+| `$D295` | `CCTRL` | bit 0 run; bit 1 `STOPALL` strobe; bit 2 `SYNC` strobe; bit 3 `MS`: the tick period is in ms | bit 0 run; bit 3 `MS`; bit 5 frozen; bit 6 a start is waiting in the latch (a pending start doesn't count); bit 7 a thread has an error |
 | `$D296` | `CADDRL` | start address, low byte | — |
 | `$D297` | `CADDRH` | start address, high byte | — |
-| `$D298` | `CSTART` | thread number: start it at `CADDR` with base `CBASE` and the `CPARAM`s written since the last `CSTART` | mask of running threads |
-| `$D299` | `CKILL` | mask: stop those threads | mask of threads stopped by an error |
+| `$D298` | `CSTART` | thread number: start it at `CADDR` with base `CBASE` and the `CPARAM`s written since the last `CSTART` | mask of threads that are running or have a pending start |
+| `$D299` | `CKILL` | mask: stop those threads and cancel their pending starts | mask of threads stopped by an error |
 | `$D29A` | `CSIG` | mask: clear those signal flags | signal flags |
 | `$D29B` | `CTICKL` | tick period in scanlines, or ms with `MS` set; low byte (taken on the `CTICKH` write) | — |
 | `$D29C` | `CTICKH` | high byte; the new period starts on this write | — |
@@ -195,10 +196,16 @@ Ten registers at the free end of the SAMPLE block:
 | `$D29E` | `CPARAM` | the next start parameter: R0, R1, … R7 of the started thread (at most 8; more are ignored) | — |
 
 - **Persistence:** `CADDR` and `CBASE` keep their values, so starting the same program again needs only `CSTART`. The `CPARAM` count resets at each `CSTART` and at `STOPALL`.
-- **The start latch.** There is one latch. A start waits in it until its thread is at rest, meaning stopped or waiting at a `WAIT`. It never cuts a running slice short.
-  - It is served between two instructions of another thread, or between slices.
+- **The start latch.** There is one latch, served between slices. While it is full (`CCTRL` bit 6), the 6502 must not write `CPARAM` or `CSTART`.
+  - If the start's thread is at rest, meaning stopped or waiting at a `WAIT`, the thread takes the start at once.
+  - If the thread is busy, the start becomes its **pending start**, and the latch is free again. It never cuts a running program short.
   - The started thread gets wait 0, an empty stack, ACC = 0 and C = 0.
-  - While the latch is full (`CCTRL` bit 6), the 6502 must not write `CPARAM` or `CSTART`. Two starts to the same busy thread in one frame therefore make the 6502 wait; copper_pain_points.md item 1 proposes a mailbox.
+- **Pending starts.** Each thread can hold one: address, base and up to 4 parameters, kept in its part of the context area (section 7).
+  - The thread takes it at its next `WAIT` or `STOP`. At a `WAIT`, the rest of the old program is abandoned, as with any start. Registers without a parameter keep their values, and are not touched before then.
+  - A start stays in the latch, and later starts for any thread wait behind it, if its thread is busy and already has a pending start, or is busy and the start has more than 4 parameters. A thread's starts are always taken in the order they were made.
+  - `CKILL` and `STOPALL` cancel a pending start. `KILL`, `FORK` and an error don't: after a `KILL` or an error the thread takes it at once, and after a `FORK` at the forked program's first `WAIT` or `STOP`.
+  - `CKILL` doesn't cancel a start that is still in the latch, so wait for bit 6 to be 0 first.
+  - While frozen, a start to a busy thread still becomes pending, but it is only taken once run is 1.
 - **Run and freeze.** With run = 0, each thread stops at its next instruction outside a `LOCK`. `CCTRL` bit 5 reads 1 once run is 0 and no thread is loaded. At that point the 6502 may write the chips itself, without landing in the middle of a locked sequence. Setting run = 1 resumes every thread where it was.
 - **`STOPALL`** stops every thread, clears the error and signal flags, empties the start latch and resets the `CPARAM` count. Power-on does the same. Nothing in PokeyMAX sees an Atari reset, so software writes `STOPALL` before uploading or starting programs.
 
@@ -238,7 +245,11 @@ The first 512 bytes of sample RAM, `$0000-$01FF`, hold 64 bytes per thread (thre
 | 4 | bits 3–0 stack depth, bit 4 count bit 8, bit 5 carry, bit 6 running, bit 7 error |
 | 5 | count bits 7–0: instructions left at this level (0 = unlimited) |
 | 6 | ACC |
-| 7–15 | unused |
+| 7 | unused |
+| 8–9 | pending start: PC |
+| 10 | pending start: number of parameters (0–4) |
+| 11 | pending start: register base |
+| 12–15 | pending start: parameters, for R0–R3 |
 | 16–31 | R0–R15 (R14/R15: the `STORE` pointer) |
 | 32–63 | stack: 8 × (return address low, high, outer count, unused) |
 
@@ -305,6 +316,7 @@ st16:   STORE $0D           ; 16 of these, 32 bytes
 | with `STORE` | 1402 | 350 |
 | with `STORE` and `STOREA` (v0.8) | 1441 | 350 |
 | with the 1 ms tick (v0.9) | 1454 | 370 |
+| with pending starts (v0.10) | 1510 | 377 |
 
 - No M9K: all thread state is in sample RAM.
 - Yosys maps muxes and state machines less tightly than Quartus, so these are upper bounds; the Quartus fitter report for the `full_quad` build is the real figure.
@@ -323,4 +335,8 @@ st16:   STORE $0D           ; 16 of these, 32 bytes
   - 40 `STOREA`s across a page boundary, with the checksum and the final pointer checked;
   - the context-area error, also for a pointer that wraps past `$FFFF`;
   - a protected register storing 0.
+- `tb_sio_fifo/tb_copper_pend.vhd` tests pending starts:
+  - 0 to 4 parameters, what waits in the latch, what cancels a pending start, freezing;
+  - a start and a `CKILL` arriving at every clock of short programs;
+  - 1,500 random starts to 6 threads with random RAM and bus waits: each runs once, whole and in order.
 - **To do:** an assembler for hand-written programs (sound effects, SIO sequences), with `STORE`/`STOREA` and the FIFO registers.

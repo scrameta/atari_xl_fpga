@@ -13,7 +13,7 @@ Writes OUTDIR/copper.chip.txt and .wav. With --ref, also renders the engine vers
 through engine.py and compares (per ms AMY writes and audio)."""
 import sys, os, collections, subprocess, argparse
 H = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, H)
-from copper import Model
+from copper import Model, NPEND
 DRUMS = os.environ.get('AMY_TOOLS', os.path.join(H, 'tools'))   # engine.py, amy_model.py
 sys.path.insert(1, DRUMS)
 import engine
@@ -30,7 +30,7 @@ def replay(lines, img, base=0xE000):
     stats = collections.Counter()
     now = 0
     last = {}                     # thread -> the time of its last start
-    cost = {}                     # thread -> (RAM accesses, AMY commands) of its last start
+    cost = {}                     # thread -> this ms's starts to it, each (RAM accesses, AMY commands)
     spins = []                    # (t, estimated 6502 wait in us at fast RAM, at slow RAM)
     def run():
         n0 = len(m.writes)
@@ -47,7 +47,7 @@ def replay(lines, img, base=0xE000):
             raise SystemExit('note engine register %d written at %d: not ported?' % (r, t))
         elif r == 0x95:
             if v & 2:
-                m.kill(0xFF); m.queue.clear(); params = []
+                m.stopall(); params = []
             ms = bool(v & 8); stats['CCTRL'] += 1
         elif r == 0x96: caddr[0] = v; stats['CADDR'] += 1
         elif r == 0x97: caddr[1] = v; stats['CADDR'] += 1
@@ -59,16 +59,23 @@ def replay(lines, img, base=0xE000):
             th = v & 7
             if last.get(th) == t:
                 stats['starts right after one to the same thread'] += 1
-                ra, nc = cost[th]
-                # the 6502 waits for the earlier start to finish: its RAM accesses (core-clock
-                # RAM, ~35 ns, or 2 x PHI2 slots, 280 ns) and AMY commands (~2.44 us each)
-                spins.append((t, max(0, ra * 0.035 + nc * 2.44 - 10), max(0, ra * 0.28 + nc * 2.44 - 10)))
+                # a start behind one that is running becomes the thread's pending start, and the
+                # 6502 goes on; behind a pending one, or with more than 4 parameters, it waits for
+                # the earlier starts to finish (all but the pending one): their RAM accesses
+                # (core-clock RAM, ~35 ns, or 2 x PHI2 slots, 280 ns) and AMY commands (~2.44 us
+                # each), less the 6502's own time between starts
+                w = cost[th] if len(params) > NPEND else cost[th][:-1]
+                if w:
+                    ra, nc = map(sum, zip(*w)); gap = 10 * len(cost[th])
+                    spins.append((t, max(0, ra * 0.035 + nc * 2.44 - gap), max(0, ra * 0.28 + nc * 2.44 - gap)))
+            else:
+                cost[th] = []
             last[th] = t
             m.post(th, caddr[0] | caddr[1] << 8, cbase, params[:8]); params = []
             stats['CSTART'] += 1
             r0, c0 = m.ramacc, sum(1 for x in m.writes if x[1] == 0xC0)
             run()
-            cost[th] = (m.ramacc - r0, sum(1 for x in m.writes if x[1] == 0xC0) - c0)
+            cost[th].append((m.ramacc - r0, sum(1 for x in m.writes if x[1] == 0xC0) - c0))
             continue
         elif r == 0x99: m.host_kill(v); stats['CKILL'] += 1
         elif r in (0x9B, 0x9C):

@@ -3,10 +3,10 @@
 What got in the way while moving the drum machine, the AMY Music Box and amyconv (all four
 sets) from the AMY note engine to copper++ (spec v0.6), roughly in order of how much it hurt.
 Each has the workaround the players use now and a suggested fix. Items marked **resolved** are
-in the core now (spec v0.9), and are kept so that the numbering stays the same. The players
-use the exact tick (6a), but still work around 3 and 4.
+in the core now (spec v0.10), and are kept so that the numbering stays the same. The players
+use the exact tick (6a), but still work around 1, 3 and 4.
 
-Still open: 1, 2, 5, 6, 7 and the rest of 8.
+Still open: 2, 5, 6, 7 and the rest of 8.
 
 How it went overall: one generic copper program (`amycop.py`, 1.2 KB of code, the same for
 every player; only its tables come from the instruments) replaces the engine. In the models,
@@ -14,18 +14,16 @@ every player except Draconus produces audio bit-identical to its engine version 
 explains Draconus). The 6502 sends one copper start per old engine event, and its worst frame
 costs about 7–8 % more cycles than with the engine, before any waits on the start latch.
 
-## 1. A start to a busy thread makes the 6502 wait
+## 1. A start to a busy thread makes the 6502 wait (resolved)
 
-There's one start latch, and a start is only taken when its thread is at rest. So when the
-6502 sends two events to the same voice in one frame, it waits at the second until the copper
-has finished the first. That happens with:
+There's one start latch, and a start was only taken when its thread was at rest. So when the
+6502 sent a second event to a busy voice, the latch stayed full, and its next start, for any
+voice, waited until the copper had finished the first event. That could happen with:
 
 - a closed hat's off straight after its on;
 - a snare's wires choke;
 - amyconv's legato second note;
 - a vibrato jump just before a note.
-
-It also blocks every other start queued behind it.
 
 | Player | Back-to-back starts | 6502 wait per frame, worst (core-clock RAM / 2×PHI2 RAM) |
 |---|---|---|
@@ -38,11 +36,29 @@ The waits are estimates: the earlier start's RAM accesses and AMY commands at ab
 each, less the 6502's own time between the two starts. The old engine had a 16-event queue,
 so the 6502 never waited.
 
-**Fix:** when the latch's thread is busy, copy the start (address, base, parameters) into a
-mailbox in that thread's context area and free the latch at once. The thread takes its
-mailbox when it next rests, instead of a new start being written into it. That's a few more
-RAM writes and one flag per thread. Alternatively, keep a pending start per thread, but the
-parameters make that about 64 flip-flops per thread.
+The players now merge most back-to-back events into one start (`cop.h`, `amyconv.s`), so they
+send far fewer of them than the table says. The estimates were also too high: they gave the
+6502 only 10 µs between two starts, but amyconv takes about 200 µs. With the 6502 player in py65
+against a timed copper model (uncontended core-clock RAM), none of amyconv's nine tunes ever waits
+on the old core, even in the build that merges nothing.
+
+**Now:** a start to a busy thread becomes its pending start, in the spare bytes of its context
+area, and the latch is free again (spec section 6). One per thread, with up to 4 parameters. Only a
+player that sends its starts much faster notices. As a bound, here are the 6502's waits with the
+register writes only 8 cycles apart (first 60 s of a tune; the drum machine's and Music Box's
+test logs):
+
+| Player | Merging | Old core: total, worst frame | With pending starts |
+|---|---|---|---|
+| amyconv Axel F (MOD) | yes | 9.3 ms, 0.21 ms | 0.7 ms, 0.17 ms |
+| amyconv Axel F (MOD) | no | 31.1 ms, 0.93 ms | 0.7 ms, 0.17 ms |
+| amyconv Warhawk | no | 13.7 ms, 0.45 ms | 0.004 ms |
+| amyconv Draconus | no | 10.0 ms, 0.44 ms | 0 |
+| Drum machine | yes | 0.04 ms, 0.04 ms | 0 |
+| AMY Music Box | yes | 0.5 ms, 0.47 ms (set-up) | 0 |
+
+So new players can send each event as its own start. The combined two-note-on start has 5
+parameters, so it still waits in the latch if its voice is busy.
 
 ## 2. A start always replaces the program
 

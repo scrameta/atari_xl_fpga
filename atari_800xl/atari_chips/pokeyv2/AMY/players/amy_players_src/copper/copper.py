@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""copper.py - behavioural model of the PokeyMAX copper (copper_spec.md v0.8), and a small
+"""copper.py - behavioural model of the PokeyMAX copper (copper_spec.md v0.10), and a small
 assembler. The model follows copper.vhd's scheduling (round robin, 16-instruction
-slices, tail calls, starts served between instructions), so the two give the same register
+slices, tail calls, starts served between slices), so the two give the same register
 writes in the same order.
 
 Model.run(events, ticks) -> list of (tick, addr, data) register writes.
 events: {tick: [('start', t, addr, base[, params]) | ('kill', mask) | ('ctrl', CCTRL)]}, applied after that
-tick's pass. A start goes through the host's start latch: it is served when thread t is at
-rest (stopped, or waiting at a WAIT), in the order the starts were made; the 6502 waits for
-the latch to be free (CCTRL bit 6) before setting up the next one, which the queue models.
+tick's pass. A start goes through the host's start latch: thread t takes it when it is at rest
+(stopped, or waiting at a WAIT). If t is busy, it becomes t's pending start, taken at t's next
+WAIT or STOP; it stays in the latch if t already has a pending start, or if it has more than 4
+parameters. The 6502 waits for the latch to be free (CCTRL bit 6) before setting up the next
+start, which the queue models.
 
 copper++ (per thread: ACC, carry C, R0-R15 in the context area; Z means ACC = 0):
   F0 r      MOVA r        register base+r <= ACC
@@ -30,6 +32,7 @@ copper++ (per thread: ACC, carry C, R0-R15 in the context area; Z means ACC = 0)
 
 AREA = {1: 0, 2: 1, 3: 2, 4: 3, 5: 3, 6: 4, 7: 4, 8: 5, 9: 5, 10: 6, 11: 7, 12: 8}
 NPAR = 8                              # start parameters: R0-R7
+NPEND = 4                             # ... of a pending start
 
 
 def allowed(a, area_en):
@@ -76,7 +79,8 @@ class Model:
         self.writes = []
         self.tick = 0
         self.queue = []                   # host starts not yet served: (t, addr, base, params)
-        self.blocked = 0                  # serve attempts that found the next start's thread busy
+        self.pend = {}                    # the threads' pending starts: t -> (addr, base, params, tick made)
+        self.blocked = 0                  # serve attempts that had to leave the next start in the latch
         self.late = 0                     # starts served in a later tick than they were made
         self.run_on = True                # CCTRL bit 0 (0: frozen; the latch is still served)
         self.tpend = False                # a tick while frozen (more than one count as one)
@@ -102,23 +106,40 @@ class Model:
         bit = 1 << t
         return not (self.running & bit and self.ready & bit)
 
-    def serve(self, exclude=None):
-        """the start latch: the next start is taken once its thread is at rest"""
+    def serve(self):
+        """the start latch: the next start goes to its thread if that is at rest, or becomes its
+        pending start"""
         while self.queue:
-            t = self.queue[0][0]
-            if t == exclude or not self.at_rest(t):
+            t, addr, base, params, k = self.queue[0]
+            if t in self.pend or not self.at_rest(t) and len(params) > NPEND:
                 self.blocked += 1
                 return
-            t, addr, base, params, k = self.queue.pop(0)
-            self.late += self.tick != k
-            self.start(t, addr, base, params)
+            self.queue.pop(0)
+            if self.at_rest(t):
+                self.late += self.tick != k
+                self.start(t, addr, base, params)
+            else:
+                self.pend[t] = (addr, base, params, k); self.ramacc += 8
+
+    def take(self, t):
+        """thread t, at rest, was picked for its pending start"""
+        addr, base, params, k = self.pend.pop(t)
+        self.late += self.tick != k
+        self.start(t, addr, base, params)
+        self.ramacc += len(params) - 9    # (4 bytes instead of the header's 6, then 2 a parameter)
 
     def kill(self, mask):
         self.running &= ~mask; self.ready &= ~mask
 
     def host_kill(self, mask):
-        """CKILL: the 6502 waits for the start latch first, so earlier starts have been served"""
+        """CKILL: the 6502 waits for the start latch first, so earlier starts have been served;
+        a pending start is cancelled"""
         self.serve(); self.kill(mask)
+        for t in range(8):
+            if mask >> t & 1: self.pend.pop(t, None)
+
+    def stopall(self):
+        self.kill(0xFF); self.queue.clear(); self.pend.clear(); self.err = 0; self.sig = 0
 
     # ---------------------------------------------------------------- execution
     def fetch(self, th):
@@ -141,6 +162,11 @@ class Model:
         if not allowed(a, self.area_en): return 0
         return self.on_read[a]() & 255 if a in self.on_read else self.regs.get(a, 0)
 
+    def rest(self, t):
+        """a WAIT: with a pending start, the program is over"""
+        self.ready &= ~(1 << t)
+        if t in self.pend: self.running &= ~(1 << t)
+
     def fail(self, bit):
         self.err |= bit; self.running &= ~bit; self.ready &= ~bit
 
@@ -156,7 +182,7 @@ class Model:
         if top == 0:                                    # MOVE
             self.write((th.base + (op & 63)) & 255, o[0]); self.count(th)
         elif top == 1:                                  # WAIT
-            th.wait = op & 63; self.ready &= ~bit; self.ramacc += 1
+            th.wait = op & 63; self.rest(t); self.ramacc += 1
             self.count(th); return 'wait'
         elif top == 2 or op in (0xC5, 0xC7):            # REF, REFL, CALL
             target = o[0] | o[1] << 8
@@ -175,7 +201,7 @@ class Model:
         elif op == 0xC2:
             th.locked = False; self.count(th)
         elif op == 0xC4:                                # WAITL
-            th.wait = o[0]; self.ready &= ~bit; self.ramacc += 1
+            th.wait = o[0]; self.rest(t); self.ramacc += 1
             self.count(th); return 'wait'
         elif op == 0xC6:
             th.pc = o[0] | o[1] << 8; self.count(th)
@@ -250,6 +276,7 @@ class Model:
         """run thread t until WAIT, stall, stop or 16 instructions (more while locked);
         True if it made progress"""
         th = self.th[t]; bit = 1 << t
+        if not self.running & bit: self.take(t)
         th.locked = False
         self.ramacc += 12                               # context load and save
         n = 0
@@ -258,12 +285,11 @@ class Model:
             r = self.one(t, th)
             if r == 'stall': th.locked = False; return False
             if r == 'save': th.locked = False; return True
-            self.serve(exclude=t)                       # a host start, between instructions
             if r == 'wait' or not self.running & bit or (n >= 16 and not th.locked):
                 th.locked = False; return True
 
     def pick(self):
-        r = self.ready & self.running
+        r = self.ready & self.running | sum(1 << t for t in self.pend)
         for i in range(1, 9):
             t = (self.cur + i) % 8
             if r >> t & 1: return t
@@ -273,7 +299,7 @@ class Model:
         """a CCTRL write between passes: STOPALL, run (a tick that came while frozen is
         counted once, as soon as the copper runs again)"""
         if v & 2:
-            self.kill(0xFF); self.queue.clear(); self.err = 0; self.sig = 0
+            self.stopall()
         self.run_on = bool(v & 1)
         if self.run_on and self.tpend:
             self.tpend = False; self.do_tick()
