@@ -5,13 +5,14 @@
 -- RAM on a common tick, so music, sound effects and I/O sequences cost the
 -- 6502 nothing per frame; with the copper++ instructions (an accumulator, 16
 -- registers per thread, tables and branches) it also runs note engines for
--- any chip from a few parameters per note. See copper_spec.md (v0.8).
+-- any chip from a few parameters per note. See copper_spec.md (v0.9).
 --
 -- Host registers (cpu_addr is the sample engine's ADDR, $D280 + 0..31; the
 -- copper's are 21..30 = $D295-$D29E, shown here as $D295 + 0..9):
 --   0 CCTRL   W: bit 0 run (0 = freeze: each thread stops at its next instruction
---                outside a LOCK), bit 1 STOPALL strobe, bit 2 SYNC strobe
---             R: bit 0 run, bit 5 frozen (run is 0 and no thread is loaded: the
+--                outside a LOCK), bit 1 STOPALL strobe, bit 2 SYNC strobe, bit 3 MS
+--                (the tick period is in ms, not scanlines; set on every write, like run)
+--             R: bit 0 run, bit 3 MS, bit 5 frozen (run is 0 and no thread is loaded: the
 --                6502 may write the chips itself), bit 6 a start is waiting in the
 --                latch, bit 7 any thread stopped by an error
 --   1 CADDRL  W: start address low
@@ -20,8 +21,8 @@
 --                CPARAMs written since the last CSTART   R: running mask
 --   4 CKILL   W: mask of threads to stop                  R: error mask
 --   5 CSIG    W: mask of signal flags to clear            R: signal flags
---   6 CTICKL  W: tick period in scanlines, low byte (taken on the CTICKH write)
---   7 CTICKH  W: high byte; the period takes effect on this write.
+--   6 CTICKL  W: tick period in scanlines (ms with MS set), low byte (taken on the CTICKH write)
+--   7 CTICKH  W: high byte; the new period starts on this write.
 --             0 = the default, DEFAULT_PERIOD (312: PAL; NTSC software writes 262)
 --   8 CBASE   W: register base for CSTART
 --   9 CPARAM  W: the next start parameter: R0, R1, ... R7 of the started thread
@@ -107,7 +108,8 @@ entity copper is
   generic (
     ENABLE   : boolean := true;
     CTX_ADDR : natural := 16#0000#;                   -- context area: $0000-$01FF (512-byte aligned)
-    DEFAULT_PERIOD : natural := 312                   -- tick period while CTICK is 0: one PAL frame
+    DEFAULT_PERIOD : natural := 312;                  -- tick period while CTICK is 0: one PAL frame
+    CLK_PER_MS : positive := 57344                    -- clk is 57.344 MHz (pll_v2=0; pll_v2=1 would need 58240)
   );
   port (
     clk        : in  std_logic;
@@ -171,7 +173,11 @@ architecture vhdl of copper is
   signal pcnt_reg, pcnt_next     : unsigned(3 downto 0) := (others => '0');    -- CPARAMs written
   signal par_reg, par_next       : par_t := (others => (others => '0'));
 
-  -- tick: counts 15 kHz pulses up to the period
+  -- tick: counts 15 kHz or 1 ms pulses up to the period
+  signal ms_reg, ms_next         : std_logic := '0';                       -- 1: count ms
+  signal msdiv_reg, msdiv_next   : unsigned(16 downto 0) := (others => '0');  -- clks left; bit 16: below 0, a ms is over
+  signal src_reg, src_next       : std_logic := '0';                       -- the selected pulse, registered
+  signal restart                 : std_logic;                              -- SYNC or a CTICKH write: the period starts now
   signal div_reg, div_next       : unsigned(15 downto 0) := (others => '0');
   signal tpend_reg, tpend_next   : std_logic := '0';
 
@@ -308,6 +314,9 @@ begin
         st_n_reg    <= (others => '0');
         pcnt_reg    <= (others => '0');
         par_reg     <= (others => (others => '0'));
+        ms_reg      <= '0';
+        msdiv_reg   <= (others => '0');
+        src_reg     <= '0';
         div_reg     <= (others => '0');
         tpend_reg   <= '0';
         running_reg <= (others => '0');
@@ -348,6 +357,9 @@ begin
         st_n_reg    <= st_n_next;
         pcnt_reg    <= pcnt_next;
         par_reg     <= par_next;
+        ms_reg      <= ms_next;
+        msdiv_reg   <= msdiv_next;
+        src_reg     <= src_next;
         div_reg     <= div_next;
         tpend_reg   <= tpend_next;
         running_reg <= running_next;
@@ -511,12 +523,13 @@ begin
     frozen <= '1' when run_reg = '0' and (state_reg = st_idle or
                                           ((state_reg = st_init or state_reg = st_par) and iret_reg = "00")) else '0';
 
-    process (ca, run_reg, err_reg, running_reg, sig_reg, spend_reg, frozen)
+    process (ca, run_reg, ms_reg, err_reg, running_reg, sig_reg, spend_reg, frozen)
     begin
       cpu_do <= (others => '0');
       case ca is
         when 0 =>
           cpu_do(0) <= run_reg;
+          cpu_do(3) <= ms_reg;
           cpu_do(5) <= frozen;
           cpu_do(6) <= spend_reg;
           if err_reg /= x"00" then cpu_do(7) <= '1'; end if;
@@ -529,13 +542,20 @@ begin
 
     sig_any <= '0' when sig_reg = x"00" else '1';
 
+    ------------------------------------------------------------------ tick source
+    -- the 1 ms pulse comes from clk, so it is exact in PAL and NTSC, and AMY's chip clock (clk / 14)
+    -- keeps step with it: 4096 AMY clocks a ms
+    restart    <= '1' when cpu_we = '1' and ((ca = 0 and cpu_di(2) = '1') or ca = 7) else '0';
+    msdiv_next <= to_unsigned(CLK_PER_MS - 2, 17) when msdiv_reg(16) = '1' or restart = '1' else msdiv_reg - 1;
+    src_next   <= '0' when restart = '1' else msdiv_reg(16) when ms_reg = '1' else tick_15k;
+
     ------------------------------------------------------------------ next state
-    process (state_reg, run_reg, caddr_reg, cbase_reg, tickl_reg, period_reg, spend_reg, st_t_reg,
+    process (state_reg, run_reg, ms_reg, caddr_reg, cbase_reg, tickl_reg, period_reg, spend_reg, st_t_reg,
              st_pc_reg, st_b_reg, st_n_reg, pcnt_reg, par_reg, div_reg, tpend_reg, running_reg,
              ready_reg, err_reg, sig_reg, cur_reg, pc_reg, base_reg, depth_reg, rem_reg, budget_reg,
              endsl_reg, acc_reg, c_reg, lock_reg, op_reg, o1_reg, o2_reg, o3_reg, oi_reg, idx_reg,
              tt_reg, wv_reg, iret_reg, nops, acc_ok_reg, brd_reg, target, refn, is_wr, is_store, ptr_inc, st_rest,
-             tick_15k, cpu_we, ca, cpu_di, sig_clear,
+             src_reg, restart, cpu_we, ca, cpu_di, sig_clear,
              rack_reg, rdat_reg, bus_ack)
       variable period : unsigned(15 downto 0);
       variable pick   : integer;
@@ -554,6 +574,7 @@ begin
       mt := cur_reg; ma := 0; mrdy := false;
       state_next   <= state_reg;
       run_next     <= run_reg;
+      ms_next      <= ms_reg;
       caddr_next   <= caddr_reg;
       cbase_next   <= cbase_reg;
       tickl_next   <= tickl_reg;
@@ -600,7 +621,7 @@ begin
       else
         period := period_reg;
       end if;
-      if tick_15k = '1' then
+      if src_reg = '1' then
         if div_reg + 1 = period then
           div_next <= (others => '0');
           tpend_next <= '1';
@@ -998,7 +1019,8 @@ begin
         case ca is
           when 0 =>
             run_next <= cpu_di(0);
-            if cpu_di(2) = '1' then div_next <= (others => '0'); tpend_next <= '1'; end if;
+            ms_next <= cpu_di(3);
+            if cpu_di(2) = '1' then tpend_next <= '1'; end if;
           when 1 => caddr_next(7 downto 0) <= cpu_di;
           when 2 => caddr_next(15 downto 8) <= cpu_di;
           when 3 =>
@@ -1023,6 +1045,7 @@ begin
           when others => null;
         end case;
       end if;
+      if restart = '1' then div_next <= (others => '0'); end if;
       if sig_clear = '1' then
         sig_next <= (others => '0');
       end if;

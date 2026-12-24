@@ -1,12 +1,14 @@
 #!/bin/bash
-# GHDL (4.x) tests for the SIO receive FIFO and the copper's STORE. Run from pokeyv2/.
+# GHDL (4.x) tests for the SIO receive FIFO, the copper's STORE and its tick. Run from pokeyv2/.
 set -e
 W=${W:-/tmp/tb_sio_fifo}
 mkdir -p $W
 A="ghdl -a --std=08 -frelaxed --workdir=$W"
 $A complete_address_decoder.vhdl synchronizer.vhdl delay_line.vhdl latch_delay_line.vhdl \
    wide_delay_line.vhdl syncreset_enable_divider.vhd enable_divider.vhdl pokey/pokey_*.vhdl \
-   pokey/pokey.vhdl sample/copper.vhdl tb_sio_fifo/tb_sio_fifo.vhd tb_sio_fifo/tb_copper_store.vhd
+   pokey/pokey.vhdl sample/copper.vhdl tb_sio_fifo/tb_sio_fifo.vhd tb_sio_fifo/tb_copper_store.vhd \
+   tb_sio_fifo/tb_copper_tick.vhd
 cd $W
 ghdl --elab-run --std=08 -frelaxed --workdir=$W tb_sio_fifo --ieee-asserts=disable | grep -E "note|FAIL|fail"
 ghdl --elab-run --std=08 -frelaxed --workdir=$W tb_copper_store --ieee-asserts=disable | grep -E "note|FAIL|fail"
+ghdl --elab-run --std=08 -frelaxed --workdir=$W tb_copper_tick --ieee-asserts=disable | grep -E "note|FAIL|fail"
