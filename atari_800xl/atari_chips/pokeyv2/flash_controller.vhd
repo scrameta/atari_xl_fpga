@@ -310,6 +310,11 @@ BEGIN
 			end if;
 		end loop;
 
+		-- the access finished at the last clock (flash_do_reg has the read data)
+		if (state_reg=state_delay) then
+			complete <= '1';
+		end if;
+
 		-- rotate the token to the next enabled requester
 		update_robin <= complete;
 		if (update_robin='1') then
@@ -348,7 +353,6 @@ BEGIN
 				flash_read_next <= '0';
 			end if;
 			if (flash_readvalid = '1') then
-				complete <= '1';
 				state_next <= state_delay;
 			end if;
 		when state_write=>
@@ -357,7 +361,6 @@ BEGIN
 		when state_write_wait=>
 			if (flash_waitrequest='0') then
 				flash_write_next <= '0';
-				complete <= '1';
 				state_next <= state_delay;
 			end if;
 		when state_delay=>
@@ -404,17 +407,32 @@ BEGIN
 	end process;
 
 	-- register complete
+	-- complete is decoded from the state, a clock after the access finished: the flash
+	-- block's waitrequest comes from falling edge registers, so it must not go on through
+	-- the data and complete registers (and never straight into the CLK_SLOW ones).
+	-- CLK_SLOW is CLK/2 in phase: holding complete for 2 clocks (output_reg is stable until
+	-- the next grant) gives exactly one CLK_SLOW clock, whichever half the access ended in.
+	-- A slow client sees it at the latest after state_delay2 and answers (request dropped or
+	-- next address) one CLK_SLOW clock on, at the end of state_delay4: in time for state_idle.
 	flash_complete_next <= output_reg and req_enable and (8 downto 0=>complete);
-	flash_complete_slow_next <= flash_complete_next or flash_complete_reg;
-	process(flash_do_reg,flash_do,complete)
+	process(output_reg,state_reg)
 	begin
-		flash_do_next <= flash_do_reg;
-		flash_do_slow_next <= flash_do_reg;
-		if (complete='1') then
-			flash_do_next <= flash_do;
-			flash_do_slow_next <= flash_do;
+		flash_complete_slow_next <= (others=>'0');
+		if (state_reg=state_delay or state_reg=state_delay2) then
+			flash_complete_slow_next <= output_reg and req_enable;
 		end if;
 	end process;
+
+	-- read data: follows the flash while reading, so it holds the word that was valid at the
+	-- end. Its enable only depends on the state.
+	process(flash_do_reg,flash_do,state_reg)
+	begin
+		flash_do_next <= flash_do_reg;
+		if (state_reg=state_read_wait) then
+			flash_do_next <= flash_do;
+		end if;
+	end process;
+	flash_do_slow_next <= flash_do_reg;
 
 	-- mux on who requested
 	flash_req_complete <= flash_complete_reg;
