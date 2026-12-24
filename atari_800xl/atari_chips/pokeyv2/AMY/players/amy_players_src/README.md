@@ -1,6 +1,6 @@
 # AMY copper players: source
 
-The latest source of the three PokeyMAX AMY players that run on the copper (copper v0.7.1, copper++),
+The latest source of the three PokeyMAX AMY players that run on the copper (copper++, with the exact 1 ms tick of spec v0.9),
 with the generator and checking tools they build with. Each player's XEX is included, built from
 exactly this source.
 

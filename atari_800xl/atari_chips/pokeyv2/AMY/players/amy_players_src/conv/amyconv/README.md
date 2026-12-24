@@ -17,7 +17,7 @@ start). The screen goes white while the player runs, so its share of each frame 
 band. A new tune starts from silence (every harmonic jumps to 0, then two quiet frames); at its
 end a tune loops with the voices carrying on.
 
-Needs the copper with copper++ (spec v0.7) in the sample engine, 64 KiB sample RAM, the AMY Rev C
+Needs the copper with copper++ (spec v0.9, for the 1 ms tick) in the sample engine, 64 KiB sample RAM, the AMY Rev C
 at 8.192 MHz (`STEP_NUM / STEP_DEN = 3 / 7`) and AMY at `$D2C0`. It uses 8 voices × 8 harmonics and
 INDIVIDUAL output (voices 0 1 3 6 7 left, 0 2 4 5 6 right).
 

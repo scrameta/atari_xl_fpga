@@ -4,7 +4,7 @@ What got in the way while moving the drum machine, the AMY Music Box and amyconv
 sets) from the AMY note engine to copper++ (spec v0.6), roughly in order of how much it hurt.
 Each has the workaround the players use now and a suggested fix. Items marked **resolved** are
 in the core now (spec v0.9), and are kept so that the numbering stays the same. The players
-themselves haven't been changed to use them yet.
+use the exact tick (6a), but still work around 3 and 4.
 
 Still open: 1, 2, 5, 6, 7 and the rest of 8.
 
@@ -100,14 +100,14 @@ accurate of the two. Matching the engine exactly needs item 5.
 
 ## 6a. The tick isn't 1 ms (resolved)
 
-The players use CTICK = 16 scanlines for a "1 ms" tick, which is 1.0285 ms in PAL and 1.0191 ms in
-NTSC. So retriggers and the release ceiling's 8 ms steps run 2.9 % (PAL) or 1.9 % (NTSC) slow.
+The players used CTICK = 16 scanlines for a "1 ms" tick, which is 1.0285 ms in PAL and 1.0191 ms in
+NTSC. So retriggers and the release ceiling's 8 ms steps ran 2.9 % (PAL) or 1.9 % (NTSC) slow.
 
 **Now:** with CCTRL bit 3 (MS) set, CTICK counts exact milliseconds instead of scanlines. They are
 divided from the 57.344 MHz core clock, which AMY's chip clock also comes from, so a tick is always
 4,096 AMY clocks and keeps step with the envelopes the ceiling model shadows. It works without AMY
-in the build too. Scanlines stay the default, for frame-locked music. To use it, a player writes
-CTICK = 1 and sets bit 3 in every CCTRL write.
+in the build too. Scanlines stay the default, for frame-locked music. The players now write
+CTICK = 1 and set bit 3 in every CCTRL write, so they need a core with spec v0.9.
 
 ## 7. Arithmetic gaps
 

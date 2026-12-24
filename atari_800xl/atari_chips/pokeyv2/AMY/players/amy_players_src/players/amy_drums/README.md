@@ -5,7 +5,7 @@ The same 13-piece kit and demo song as the note-engine version, now played throu
 the AMY note engine did (the Rev C engine extensions included). The note engine itself is gone
 from the core.
 
-`amy_drums.xex` needs the copper with copper++ (spec v0.6) in the sample engine, 64 KiB
+`amy_drums.xex` needs the copper with copper++ (spec v0.9) in the sample engine, 64 KiB
 sample RAM and AMY Rev C at 8.192 MHz. Its first load segment puts the copper program in the
 sample RAM at $E000 (nothing is left of it in the 6502's memory), then the player loads. Any
 key stops it; R switches the Rev C features. The screen goes white while the player code runs.

@@ -30,7 +30,7 @@
 #ifndef COP_H
 #define COP_H
 
-#define C_CTRL   0x95        /* bit 0 run, bit 1 STOPALL, bit 6 (read) start latch busy */
+#define C_CTRL   0x95        /* bit 0 run, bit 1 STOPALL, bit 3 MS, bit 6 (read) start latch busy */
 #define C_ADDRL  0x96
 #define C_ADDRH  0x97
 #define C_START  0x98        /* thread number; read: running mask */
@@ -40,7 +40,8 @@
 #define C_BASE   0x9D
 #define C_PARAM  0x9E
 
-#define COP_TICK 16          /* scanlines: a 1 ms tick (0.97 kHz PAL, 0.98 kHz NTSC) */
+#define COP_TICK 1           /* ms, as every C_CTRL write sets MS (copper spec v0.9) */
+#define COP_STOP 0x0B        /* C_CTRL: run, STOPALL, MS */
 
 static unsigned char cop_ok;      /* cop_init found the copper */
 static unsigned char cop_pg;      /* the mode's page of entries (the combined ones: the next) */
@@ -151,7 +152,7 @@ static void cop_event(unsigned char v, unsigned char op, unsigned char inst,
 #define cop_sel(v, inst)                cop_event((v), COP_SEL_, (inst), 0, 0, 0)
 
 /* stop every thread (they keep their registers), drop a pending start, keep running */
-#define cop_stop()      do { if (cop_ok) { cop_flush(); cop_w(C_CTRL, 0x03); } } while (0)
+#define cop_stop()      do { if (cop_ok) { cop_flush(); cop_w(C_CTRL, COP_STOP); } } while (0)
 
 /* Rev C extensions on or off: the entries of that mode */
 #define cop_mode(x)     do { if (cop_ok) { cop_flush(); cop_pg = (x) ? COP_PAGE_X : COP_PAGE_L; \
