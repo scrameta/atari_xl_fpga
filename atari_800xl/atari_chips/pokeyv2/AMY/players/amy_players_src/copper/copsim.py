@@ -6,7 +6,8 @@ LOG: "time reg value" lines, time in ms (--frames: in 20 ms frames). reg 0-7: AM
 written by the 6502 itself; $95-$9E: the copper's registers. IMAGE.bin is the copper note
 engine (copgen.py), at $E000. The copper runs on a 1 ms tick and is instant within it (it runs
 until every thread rests after each 6502 write), so its AMY writes are interleaved with the
-6502's in the order they would reach the chip.
+6502's in the order they would reach the chip. A start is an error unless the player has set that tick
+(CCTRL bit 3, MS, and CTICK = 1).
 
 Writes OUTDIR/copper.chip.txt and .wav. With --ref, also renders the engine version's log
 through engine.py and compares (per ms AMY writes and audio)."""
@@ -25,6 +26,7 @@ def replay(lines, img, base=0xE000):
     m = Model(mem, 0x1FF, {})
     chip = []                     # (t, reg, value)
     caddr = [0, 0]; cbase = 0; params = []
+    ms = False; ctick = [0, 0]; period = 0     # CCTRL bit 3, CTICKL/H, the period in force
     stats = collections.Counter()
     now = 0
     last = {}                     # thread -> the time of its last start
@@ -46,10 +48,12 @@ def replay(lines, img, base=0xE000):
         elif r == 0x95:
             if v & 2:
                 m.kill(0xFF); m.queue.clear(); params = []
-            stats['CCTRL'] += 1
+            ms = bool(v & 8); stats['CCTRL'] += 1
         elif r == 0x96: caddr[0] = v; stats['CADDR'] += 1
         elif r == 0x97: caddr[1] = v; stats['CADDR'] += 1
         elif r == 0x98:
+            if not ms or period != 1:
+                raise SystemExit('start at %d: the tick is %d %s, not 1 ms' % (t, period, 'ms' if ms else 'scanlines'))
             busy = not m.at_rest(v & 7) or bool(m.queue)
             stats['starts'] += 1; stats['starts to a busy thread'] += busy
             th = v & 7
@@ -67,7 +71,9 @@ def replay(lines, img, base=0xE000):
             cost[th] = (m.ramacc - r0, sum(1 for x in m.writes if x[1] == 0xC0) - c0)
             continue
         elif r == 0x99: m.host_kill(v); stats['CKILL'] += 1
-        elif r in (0x9B, 0x9C): stats['CTICK'] += 1
+        elif r in (0x9B, 0x9C):
+            ctick[r - 0x9B] = v; stats['CTICK'] += 1
+            if r == 0x9C: period = ctick[0] | v << 8      # taken on the CTICKH write
         elif r == 0x9D: cbase = v; stats['CBASE'] += 1
         elif r == 0x9E: params.append(v); stats['CPARAM'] += 1
         else:
