@@ -1293,7 +1293,7 @@ foreach my $typeboard (sort keys %variants)
 			}
 			if (exists $spec->{"sio_data_volume"})
 			{
-				$adc_volume = $spec->{"sio_data_volume"}
+				$sio_data_volume = $spec->{"sio_data_volume"}
 			}
 			`./init adc_volume=$adc_volume sio_data_volume=$sio_data_volume`;
 			`rm -f init*.hex`;
