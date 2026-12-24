@@ -91,9 +91,11 @@ architecture packed of amy1_mem is
   signal phase_we_d : std_logic := '0';
   signal phase_addr_d : std_logic_vector(2 downto 0) := (others => '0');
   signal phase_data_d : std_logic_vector(19 downto 0) := (others => '0');
-  signal det_valid_reg, det_valid_next : std_logic_vector(63 downto 0) := (others => '0');
-  signal stoch_valid_reg, stoch_valid_next : std_logic_vector(63 downto 0) := (others => '0');
-  signal off_valid_reg, off_valid_next : std_logic_vector(63 downto 0) := (others => '0');
+  -- ext_reset clears the Rev C state in M9K 3 (detune in bits 35..30 of words 0..63, all of
+  -- words 72..119), a word per ce in the extension command's e7/e8 slot: 120 ce, about
+  -- 30 us. Meanwhile the coefficients and offsets read as 0 and a command waits for its ack.
+  signal clr_addr_reg, clr_addr_next : unsigned(6 downto 0) := (others => '0');
+  signal clearing : std_logic;                    -- clr_addr_reg < 120
   signal ext_req_reg, ext_req_next : std_logic := '0';
   signal ext_pending_reg, ext_pending_next : std_logic := '0';
   signal ext_ack_reg, ext_ack_next : std_logic := '0';
@@ -222,7 +224,9 @@ begin
     to_integer(unsigned(phase_slot(5 downto 2))), 7));
   offset_addr <= std_logic_vector(to_unsigned(88 +
     to_integer(unsigned(phase_slot(5 downto 1))), 7));
-  ext_rd_addr <= '0' & ext_index_reg when ext_kind_reg = "01" else
+  clearing <= '0' when clr_addr_reg(6 downto 3) = "1111" else '1';
+  ext_rd_addr <= std_logic_vector(clr_addr_reg) when clearing = '1' else
+    '0' & ext_index_reg when ext_kind_reg = "01" else
     std_logic_vector(to_unsigned(72 + to_integer(unsigned(ext_index_reg(5 downto 2))), 7));
 
   harm_wr_p: process(load_we, load_addr, load_data, ce,
@@ -232,7 +236,7 @@ begin
                      phase_addr_d, phase_data_d, ce_d6, ext_enable, offset_step,
                      harm_rd, phase_slot, off_sum, oldw_reg, ce_d7, offset_addr,
                      ce_d8, ext_req_reg, ext_kind_reg, ext_value_reg,
-                     ext_index_reg, ext_rd_addr, vw_we_d, vw_addr_d, vw_data_d, ce_d2)
+                     ext_index_reg, ext_rd_addr, clearing, clr_addr_reg, vw_we_d, vw_addr_d, vw_data_d, ce_d2)
     variable w : std_logic_vector(35 downto 0);
     variable n : natural range 0 to 3;
   begin
@@ -266,7 +270,7 @@ begin
       harm_we <= '1';
       harm_waddr <= VOICE_PAGE & vw_addr_d;
       harm_wdata <= (35 downto 21 => '0') & vw_data_d;
-    elsif ce_d7 = '1' and ext_enable = '1' and offset_step = '1' then
+    elsif ce_d7 = '1' and ext_enable = '1' and offset_step = '1' and clearing = '0' then
       w := oldw_reg;
       if phase_slot(0) = '0' then
         w(17 downto 0) := off_sum;
@@ -276,13 +280,22 @@ begin
       harm_we <= '1'; harm_waddr <= '0' & offset_addr; harm_wdata <= w;
     elsif ce_d8 = '1' and ext_req_reg = '1' then
       w := harm_rd;
-      if ext_kind_reg = "01" then
+      if clearing = '1' then
+        if clr_addr_reg(6) = '0' then
+          w(35 downto 30) := (others => '0');
+        else
+          w := (others => '0');
+        end if;
+      elsif ext_kind_reg = "01" then
         w(35 downto 30) := ext_value_reg(5 downto 0);
       else
         n := to_integer(unsigned(ext_index_reg(1 downto 0)));
         w(n*6+5 downto n*6) := ext_value_reg(5 downto 0);
       end if;
-      harm_we <= '1'; harm_waddr <= '0' & ext_rd_addr; harm_wdata <= w;
+      if clearing = '0' or clr_addr_reg(6 downto 3) /= "1000" then   -- not PHASERAM
+        harm_we <= '1';
+      end if;
+      harm_waddr <= '0' & ext_rd_addr; harm_wdata <= w;
     end if;
   end process;
 
@@ -317,9 +330,7 @@ begin
   ext_state_regs: process(clk)
   begin
     if rising_edge(clk) then
-      det_valid_reg <= det_valid_next;
-      stoch_valid_reg <= stoch_valid_next;
-      off_valid_reg <= off_valid_next;
+      clr_addr_reg <= clr_addr_next;
       ext_req_reg <= ext_req_next;
       ext_pending_reg <= ext_pending_next;
       ext_ack_reg <= ext_ack_next;
@@ -333,7 +344,7 @@ begin
       oldw_reg <= oldw_next;
       oldh_reg <= oldh_next;
       if ext_reset = '0' and ext_we = '1' and ext_kind /= "00" then
-        assert ext_req_reg = '0' and ext_pending_reg = '0'
+        assert (ext_req_reg = '0' or clearing = '1') and ext_pending_reg = '0'
           report "extension RAM write overrun" severity failure;
       end if;
     end if;
@@ -342,17 +353,13 @@ begin
   ext_state_comb: process(ext_reset, ext_we, ext_kind, ext_index, ext_value,
                           ext_req_reg, ext_pending_reg, ext_ack_reg,
                           ext_kind_reg, ext_index_reg, ext_value_reg,
-                          det_valid_reg, stoch_valid_reg, off_valid_reg,
+                          clr_addr_reg, clearing,
                           detune_hold_reg, stoch_hold_reg, off_new_reg,
                           ce, ce_d4, ce_d5, ce_d6, ce_d7, ce_d8,
                           offset_step, offset_wdata, ext_enable, phase_slot,
                           harm_rd, inc_reg, oldw_reg, oldh_reg, off_sum)
-    variable h : natural range 0 to 63;
-    variable n : natural range 0 to 3;
   begin
-    det_valid_next <= det_valid_reg;
-    stoch_valid_next <= stoch_valid_reg;
-    off_valid_next <= off_valid_reg;
+    clr_addr_next <= clr_addr_reg;
     ext_req_next <= ext_req_reg;
     ext_pending_next <= ext_pending_reg;
     ext_ack_next <= '0';
@@ -368,7 +375,7 @@ begin
     if ce_d6 = '1' then
       inc_next <= offset_wdata;                    -- the increment (core ext_phase, old = 0)
       oldw_next <= harm_rd;                         -- the offset word read at e5
-      if off_valid_reg(to_integer(unsigned(phase_slot))) = '0' then
+      if clearing = '1' then
         oldh_next <= (others => '0');
       elsif phase_slot(0) = '0' then
         oldh_next <= harm_rd(17 downto 0);
@@ -376,16 +383,16 @@ begin
         oldh_next <= harm_rd(35 downto 18);
       end if;
     end if;
-    -- the coefficients are captured already masked by their valid bits
+    -- the coefficients are captured already masked while they are cleared
     if ce_d4 = '1' then
-      if det_valid_reg(to_integer(unsigned(phase_slot))) = '1' then
+      if clearing = '0' then
         detune_hold_next <= harm_rd(35 downto 30);
       else
         detune_hold_next <= (others => '0');
       end if;
     end if;
     if ce_d5 = '1' then
-      if stoch_valid_reg(to_integer(unsigned(phase_slot))) = '1' then
+      if clearing = '0' then
         stoch_hold_next <= harm_rd(to_integer(unsigned(phase_slot(1 downto 0)))*6+5 downto
                                    to_integer(unsigned(phase_slot(1 downto 0)))*6);
       else
@@ -397,9 +404,7 @@ begin
       stoch_hold_next <= (others => '0');
       inc_next <= (others => '0');
       oldh_next <= (others => '0');
-      det_valid_next <= (others => '0');
-      stoch_valid_next <= (others => '0');
-      off_valid_next <= (others => '0');
+      clr_addr_next <= (others => '0');
       ext_req_next <= '0';
       ext_pending_next <= '0';
       ext_ack_next <= '0';
@@ -412,27 +417,26 @@ begin
         ext_value_next <= ext_value;
       end if;
       -- Arm on a complete chip-clock boundary, not between e7 and e8.
-      if ce = '1' and ext_pending_reg = '1' then
+      if ce = '1' and clearing = '1' then
+        ext_req_next <= '1';
+      elsif ce = '1' and ext_pending_reg = '1' then
         ext_req_next <= '1';
         ext_pending_next <= '0';
       end if;
       if ce_d7 = '1' and offset_step = '1' then
         if ext_enable = '1' then
           off_new_next <= off_sum;
-          off_valid_next(to_integer(unsigned(phase_slot))) <= '1';
         else
           off_new_next <= (others => '0');
         end if;
       end if;
       if ce_d8 = '1' and ext_req_reg = '1' then
-        h := to_integer(unsigned(ext_index_reg));
-        if ext_kind_reg = "01" then
-          det_valid_next(h) <= '1';
-        else
-          stoch_valid_next(h) <= '1';
-        end if;
         ext_req_next <= '0';
-        ext_ack_next <= '1';
+        if clearing = '1' then
+          clr_addr_next <= clr_addr_reg + 1;
+        else
+          ext_ack_next <= '1';
+        end if;
       end if;
     end if;
   end process;
@@ -444,11 +448,16 @@ begin
     if rising_edge(clk) then
       if ce_d2 = '1' then
         harm_hold <= harm_rd;
-      elsif ce_d8 = '1' and ext_req_reg = '1' and ext_kind_reg = "01" and
+      elsif ce_d8 = '1' and ext_req_reg = '1' and
+            (ext_kind_reg = "01" or clearing = '1') and
             ext_rd_addr = '0' & harmbrkpoint_addr then
         -- the core's read-modify-write at the coming ce merges harm_hold (read at
         -- e1, before this e8 detune write): forward the new detune so it is not undone
-        harm_hold(35 downto 30) <= ext_value_reg(5 downto 0);
+        if clearing = '1' then
+          harm_hold(35 downto 30) <= (others => '0');
+        else
+          harm_hold(35 downto 30) <= ext_value_reg(5 downto 0);
+        end if;
       end if;
       if ce_d3 = '1' then phase_hold <= harm_rd(19 downto 0); end if;
       phase_we_d <= ce and phaseram_we;
@@ -467,7 +476,7 @@ begin
 
   detune_q <= detune_hold_reg;                      -- masked when captured
   stoch_q <= stoch_hold_reg;
-  offset_old_q <= (others => '0') when off_valid_reg(to_integer(unsigned(phase_slot))) = '0' else
+  offset_old_q <= (others => '0') when clearing = '1' else
                   harm_rd(17 downto 0) when phase_slot(0) = '0' else
                   harm_rd(35 downto 18);
   offset_new_q <= off_new_reg;

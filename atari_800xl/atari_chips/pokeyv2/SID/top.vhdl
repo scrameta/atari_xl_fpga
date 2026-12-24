@@ -131,14 +131,16 @@ ARCHITECTURE vhdl OF SID_top IS
 	signal statevariable_f_changed : std_logic;
 	signal statevariable_f_dirty_next : std_logic;
 	signal statevariable_f_dirty_reg : std_logic;
-	signal rom_state_reg : std_logic_vector(2 downto 0);
-	signal rom_state_next : std_logic_vector(2 downto 0);
-	constant rom_state_init : std_logic_vector(2 downto 0) := "000";
-	constant rom_state_romrequest_statevariable_f : std_logic_vector(2 downto 0) := "001";
-	constant rom_state_romrequest_wave_a : std_logic_vector(2 downto 0) := "010";
-	constant rom_state_romrequest_wave_b : std_logic_vector(2 downto 0) := "011";
-	constant rom_state_romrequest_wave_c : std_logic_vector(2 downto 0) := "100";
-	constant rom_state_romrequest_statevariable_q : std_logic_vector(2 downto 0) := "101";
+	-- bit 3: requesting, bits 2..0: the address mux select. The address goes through this mux
+	-- and the flash controller's in one CLK116 clock, so the select isn't decoded.
+	signal rom_state_reg : std_logic_vector(3 downto 0);
+	signal rom_state_next : std_logic_vector(3 downto 0);
+	constant rom_state_init : std_logic_vector(3 downto 0) := "0000";
+	constant rom_state_romrequest_statevariable_f : std_logic_vector(3 downto 0) := "1000";
+	constant rom_state_romrequest_wave_a : std_logic_vector(3 downto 0) := "1001";
+	constant rom_state_romrequest_wave_b : std_logic_vector(3 downto 0) := "1010";
+	constant rom_state_romrequest_wave_c : std_logic_vector(3 downto 0) := "1011";
+	constant rom_state_romrequest_statevariable_q : std_logic_vector(3 downto 0) := "1100";
 	signal statevariable_q_changed : std_logic;
 	signal statevariable_q_dirty_next : std_logic;
 	signal statevariable_q_dirty_reg : std_logic;
@@ -834,7 +836,6 @@ decode_addr1 : entity work.complete_address_decoder
 		rom_state_next <= rom_state_reg;
 		rom_request <= '0';
 
-		rom_addr_mux <= "000";
 		wavegen_data_ready <= (others=>'0');
 
 		if (rom_high_word='0') then
@@ -862,7 +863,6 @@ decode_addr1 : entity work.complete_address_decoder
 				end if;
 			when rom_state_romrequest_statevariable_f =>
 				rom_request <= '1';
-				rom_addr_mux <= "000";
 				if (rom_ready = '1') then
 					statevariable_f_dirty_next <= '0';
 					statevariable_F_next <= rom_data_word(12 downto 0);
@@ -870,28 +870,24 @@ decode_addr1 : entity work.complete_address_decoder
 				end if;
 			when rom_state_romrequest_wave_a =>
 				rom_request <= '1';
-				rom_addr_mux <= "001";
 				wavegen_data_ready(0) <= rom_ready;
 				if (rom_ready = '1') then
 					rom_state_next <= rom_state_init;
 				end if;
 			when rom_state_romrequest_wave_b =>
 				rom_request <= '1';
-				rom_addr_mux <= "010";
 				wavegen_data_ready(1) <= rom_ready;
 				if (rom_ready = '1') then
 					rom_state_next <= rom_state_init;
 				end if;
 			when rom_state_romrequest_wave_c =>
 				rom_request <= '1';
-				rom_addr_mux <= "011";
 				wavegen_data_ready(2) <= rom_ready;
 				if (rom_ready = '1') then
 					rom_state_next <= rom_state_init;
 				end if;
 			when rom_state_romrequest_statevariable_q =>
 				rom_request <= '1';
-				rom_addr_mux <= "100";
 				if (rom_ready = '1') then
 					statevariable_q_dirty_next <= '0';
 					statevariable_1q_next <= signed(rom_data(17 downto 0));
@@ -901,6 +897,8 @@ decode_addr1 : entity work.complete_address_decoder
 				rom_state_next <= rom_state_init;
 		end case;
 	end process;
+
+	rom_addr_mux <= rom_state_reg(2 downto 0);
 
 	process(rom_addr_mux,
 		sidtype,
