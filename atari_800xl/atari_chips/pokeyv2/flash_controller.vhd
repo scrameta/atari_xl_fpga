@@ -131,6 +131,7 @@ ARCHITECTURE vhdl OF flash_controller IS
 	signal flash_write_next : std_logic;
 	signal flash_write_reg : std_logic;
 	signal flash_waitrequest : std_logic;
+	signal flash_waitrequest_reg : std_logic;
 	signal flash_do : std_logic_vector(31 downto 0);
 	
 	signal flash_do_next : std_logic_vector(31 downto 0);
@@ -244,6 +245,7 @@ BEGIN
 			flash_complete_reg <= (others=>'0');
 			flash_write_reg <= '0';
 			flash_read_reg <= '0';
+			flash_waitrequest_reg <= '0';
 		elsif (clk'event and clk='1') then
 			state_reg <= state_next;
 			request_addr_reg <= request_addr_next;
@@ -255,6 +257,7 @@ BEGIN
 			flash_complete_reg <= flash_complete_next;
 			flash_write_reg <= flash_write_next;
 			flash_read_reg <= flash_read_next;
+			flash_waitrequest_reg <= flash_waitrequest;
 		end if;
 	end process;
 
@@ -278,7 +281,7 @@ BEGIN
 		req_masked, req_addr,
 		flash_req1_data_in, flash_req1_write_n, flash_req1_addr_config,
 
-		flash_readvalid, flash_waitrequest,
+		flash_readvalid, flash_waitrequest, flash_waitrequest_reg,
 
 		flash_write_reg, flash_read_reg,
 
@@ -371,7 +374,9 @@ BEGIN
 		when state_delay3=>
 			state_next <= state_delay4; 
 		when state_delay4=>
-			if (flash_waitrequest='0') then
+			-- registered: waitrequest comes from falling edge registers, half a clock away.
+			-- The strobes have been low since state_delay, so it can't rise again here.
+			if (flash_waitrequest_reg='0') then
 				state_next <= state_idle; 
 			end if;
 		when others=>
