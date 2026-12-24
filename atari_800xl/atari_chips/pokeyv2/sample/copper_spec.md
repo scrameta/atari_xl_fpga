@@ -4,7 +4,8 @@ A small list processor in PokeyMAX's sample engine. It plays register-write prog
 
 Changes from v0.4, the last spec in the repo:
 
-- **The spec matches `copper.vhdl` v0.7.1 again.** That covers copper++ (`MOVA`, `STA`, `LDA`, `ADD`, `SUB`, `LDT`, the branches, `DJNZ`), `LOCK`/`UNLOCK`, `CPARAM`, freezing outside a lock, the start latch, bus backpressure, and the 512-byte context area at `$FE00`.
+- **The spec matches `copper.vhdl` v0.7.1 again.** That covers copper++ (`MOVA`, `STA`, `LDA`, `ADD`, `SUB`, `LDT`, the branches, `DJNZ`), `LOCK`/`UNLOCK`, `CPARAM`, freezing outside a lock, the start latch, bus backpressure, and the 512-byte context area.
+- **The context area moved** from `$FE00-$FFFF` to `$0000-$01FF`, the start of sample RAM (section 7), so it is in the same place whatever the size of the RAM, and the rest is one block.
 - **New: `STORE r` and `STOREA r`** read a register into sample RAM through a pointer in R15:R14. With the SIO receive FIFO, the copper can receive whole SIO transfers into sample RAM (section 9). This replaces copper_store_ext.md.
 - `CAPABILITY2` bit 3 and `$D222-$D224` now belong to the SIO FIFO (section 6).
 - Logic measured with yosys (section 10).
@@ -15,10 +16,10 @@ Items marked **[open]** still need a decision. copper_pain_points.md lists furth
 
 - Programs live in the **64 KiB sample RAM**, shared with sample playback, and are uploaded with RAMADDR/RAMDATAINC.
 - **8 threads.** Each has its own program counter, wait counter, register base, carry and accumulator, 16 registers R0–R15, and an 8-entry return stack. Typically there is one thread per sound channel: each channel repeats its own patterns, so separate threads compress much better than one thread for the whole chip.
-- **Thread state is kept in sample RAM**, in a 512-byte context area at `$FE00-$FFFF` (section 7). While the copper runs, that area belongs to it.
+- **Thread state is kept in sample RAM**, in a 512-byte context area at `$0000-$01FF` (section 7). While the copper runs, that area belongs to it: load programs and samples from `$0200` up.
 - Threads run on a common **tick**, by default one per video frame, counted from the Atari's own clock (section 5). On each tick, every running thread whose wait has run out executes instructions until its next `WAIT`.
 - Register accesses go through the same internal register path as CPU accesses, so the copper can drive every chip: the four POKEYs, both SIDs, both PSGs, COVOX and the sample player itself, and AMY.
-- Builds: the copper needs the 64 KiB sample RAM, so it is in 10M16 builds only (`enable_copper`).
+- Builds: only the 10M16 build with 64 KiB sample RAM has the copper so far (`enable_copper`). The copper itself also works with a smaller RAM; the current players don't, as their program is at `$E000` and they check for 64 KiB.
 
 ## 1a. Two ways to use it
 
@@ -112,7 +113,7 @@ The first byte gives the opcode; the top two bits select the group. `r` is a reg
 `STORE r` reads register `base + r` and writes the byte to sample RAM at R15:R14 (R14 the low byte), then increments R15:R14 as a 16-bit pointer, wrapping at `$FFFF`. `STOREA r` does the same and also sets ACC = ACC + byte + C, with C the carry out.
 
 - **The pointer** is two ordinary registers, so it needs no new per-thread state. Programs set it with `LDA #lo / STA R14 / LDA #hi / STA R15`, and read it back the same way.
-- **A pointer inside the context area** (`$FE00-$FFFF`) stops the thread with its error flag set, and nothing is written. A runaway pointer can't overwrite other threads' state. Program memory is not protected.
+- **A pointer inside the context area** (`$0000-$01FF`) stops the thread with its error flag set, and nothing is written. A runaway pointer can't overwrite other threads' state. A pointer that wraps past `$FFFF`, or was never set and is still 0, stops the thread the same way. Program memory is not protected.
 - **A read the copper may not make** (section 2) stores 0. There is then no bus access, so no read side effect.
 - **`STOREA` and SIO checksums.** Chained over a frame and followed by `JNC skip / ADD #1 / skip:`, it computes SIO's end-around-carry checksum. Clear C first: `LDA #0 / ADD #0` leaves ACC = 0 and C = 0.
 - Cost: 2 fetches, 1 chip read, 2 register reads, 1 data write, 1 register write (2 when R14 wraps), plus one clock for the address. That's about 26 clocks (0.45 µs) uncontended.
@@ -223,7 +224,7 @@ Thread 0 sets each channel's `BASE`, `FORK`s the channel threads and `STOP`s. Op
 
 ## 7. Context area
 
-The last 512 bytes of sample RAM, `$FE00-$FFFF`, hold 64 bytes per thread (thread *t* at `$FE00 + 64t`):
+The first 512 bytes of sample RAM, `$0000-$01FF`, hold 64 bytes per thread (thread *t* at `64t`):
 
 | Offset | Content |
 |---|---|
@@ -238,7 +239,8 @@ The last 512 bytes of sample RAM, `$FE00-$FFFF`, hold 64 bytes per thread (threa
 | 32–63 | stack: 8 × (return address low, high, outer count, unused) |
 
 - Only the running thread's header is held in flip-flops. The others live in RAM, and R0–R15 are always in RAM.
-- Samples and programs must leave this area alone while the copper runs; `STORE` refuses to write into it.
+- Samples and programs must leave this area alone while the copper runs; `STORE` refuses to write into it. The copper only writes to a thread's part once that thread is started, so software that doesn't use the copper can still load samples from `$0000`.
+- The address is the `CTX_ADDR` generic of `copper.vhdl` (512-byte aligned).
 - The CPU can read it through RAMADDR/RAMDATA, for debugging or to fetch a thread's results (an ACC stored to a register, a `STORE` pointer). Writing it while the copper runs is undefined.
 
 ## 8. Program sizes
@@ -316,6 +318,6 @@ st16:   STORE $0D           ; 16 of these, 32 bytes
   Each needs `STORE`/`STOREA` and the reserved-opcode list from section 3.5 added.
 - `tb_sio_fifo/tb_copper_store.vhd` (GHDL; `tb_sio_fifo/run.sh`) tests `STORE`/`STOREA`:
   - 40 `STOREA`s across a page boundary, with the checksum and the final pointer checked;
-  - the context-area error;
+  - the context-area error, also for a pointer that wraps past `$FFFF`;
   - a protected register storing 0.
 - **To do:** an assembler for hand-written programs (sound effects, SIO sequences), with `STORE`/`STOREA` and the FIFO registers.
