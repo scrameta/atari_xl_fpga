@@ -5,7 +5,7 @@
 -- RAM on a common tick, so music, sound effects and I/O sequences cost the
 -- 6502 nothing per frame; with the copper++ instructions (an accumulator, 16
 -- registers per thread, tables and branches) it also runs note engines for
--- any chip from a few parameters per note. See copper_spec.md (v0.10).
+-- any chip from a few parameters per note. See copper_spec.md (v0.11).
 --
 -- Host registers (cpu_addr is the sample engine's ADDR, $D280 + 0..31; the
 -- copper's are 21..30 = $D295-$D29E, shown here as $D295 + 0..9):
@@ -64,6 +64,8 @@
 --   1100110a r        STORE r (a=0) / STOREA r (a=1): RAM[R15:R14] <= register base+r,
 --                     R15:R14 += 1; STOREA also ACC = ACC + value + C, C = carry out.
 --                     A pointer in the context area stops the thread with its error flag.
+--   11001110 n        INC Rn        Rn += 1 (ACC and C stay)
+--   11001111 n        RSUB Rn       ACC = Rn - ACC, C = borrow
 --   11010sss          SIGNAL s
 --   11100ttt lo hi    FORK t,addr   (with this thread's base)
 --   11101ttt          KILL t
@@ -75,6 +77,8 @@
 --   11111000 lo hi    LDT addr      ACC = RAM[addr + ACC]
 --   11111001 lo hi    JZ addr       (ACC = 0)   FA JNZ, FB JC, FC JNC
 --   11111101 lo hi n  DJNZ addr,Rn  Rn -= 1, jump if Rn /= 0
+--   11011000 lo hi n  LDT addr,Rn   ACC = RAM[addr + Rn] (ACC isn't used)
+--   11011001 lo hi n  JZ addr,Rn    ACC = Rn, jump if it is 0       DA JNZ addr,Rn
 --   11111110          LDA TICK      ACC = the tick counter (8 bits; +1 when a tick counts the waits)
 --   11111111          STOP
 --   others 11xxxxxx   reserved: the thread stops with its error flag set
@@ -242,6 +246,12 @@ architecture vhdl of copper is
   signal baddr_reg    : std_logic_vector(7 downto 0) := (others => '0');
   signal brd_reg      : std_logic_vector(7 downto 0) := (others => '0');
   signal tadr_reg     : unsigned(15 downto 0) := (others => '0');   -- LDT: the table byte's address
+  signal alu_x    : unsigned(7 downto 0);          -- ADD, SUB, STOREA: the operand
+  signal alu_a, alu_b : unsigned(7 downto 0);      -- ... the adder's inputs, one inverted to subtract
+  signal alu_ci   : std_logic;
+  signal alu_inv  : std_logic;                     -- ... C is a borrow: the inverted carry
+  signal alu_s    : unsigned(9 downto 0);          -- ... carry out, sum, and the carry in's bit
+  signal alu_c    : std_logic;
   signal target   : unsigned(15 downto 0);         -- REF/JUMP/CALL/FORK/LDT/branch address
   signal refn     : unsigned(8 downto 0);          -- REF/REFL count, 0 for CALL
   signal outer    : unsigned(7 downto 0);          -- push: the outer level's count after this instruction
@@ -292,6 +302,8 @@ architecture vhdl of copper is
           when x"C5" => return "11";                               -- REFL lo hi n
           when x"C6" | x"C7" | x"CA" | x"CB" => return "10";       -- JUMP, CALL, WAITBIT/CLR
           when x"CC" | x"CD" => return "01";                       -- STORE r, STOREA r
+          when x"CE" | x"CF" => return "01";                       -- INC, RSUB Rn
+          when x"D8" | x"D9" | x"DA" => return "11";               -- LDT, JZ, JNZ lo hi n
           when others =>
             if op(7 downto 3) = "11100" then return "10"; end if;  -- FORK lo hi
             return "00";
@@ -430,11 +442,23 @@ begin
                 base_reg + unsigned(o1_reg);
     acc_ok   <= allowed(acc_addr, area_en);
     target   <= unsigned(o2_reg) & unsigned(o1_reg);
+    -- one adder for all the arithmetic: the operand is o1 (#x, in st_exec), a register (st_reg)
+    -- or the byte read (STOREA, st_sp)
+    alu_x    <= unsigned(brd_reg) when state_reg = st_sp else
+                unsigned(rdat_reg) when state_reg = st_reg else unsigned(o1_reg);
+    -- op_reg(1) is 1 to subtract: SUB $F6/F7, RSUB $CF;
+    -- 0 to add: ADD $F4/F5, STOREA $CD
+    alu_inv  <= op_reg(1);
+    alu_a    <= not acc_reg when op_reg(5) = '0' and op_reg(1) = '1' else acc_reg;    -- RSUB $CF: Rn - ACC
+    alu_b    <= not alu_x when op_reg(5) = '1' and op_reg(1) = '1' else alu_x;
+    alu_ci   <= c_reg when op_reg(5) = '0' and op_reg(1) = '0' else alu_inv;  -- STOREA: with C
+    alu_s    <= ('0' & alu_a & '1') + ('0' & alu_b & alu_ci);
+    alu_c    <= alu_s(9) xor alu_inv;
     refn     <= (others => '0')                         when op_reg = x"C7" else      -- CALL
                 resize(unsigned(o3_reg), 9) + 1         when op_reg = x"C5" else      -- REFL
                 resize(unsigned(op_reg(5 downto 0)), 9) + 1;                          -- REF
     outer    <= (others => '0') when rem_reg = 0 else resize(rem_reg - 1, 8);
-    rn       <= o3_reg(3 downto 0) when op_reg(3) = '1' else o1_reg(3 downto 0);      -- DJNZ: n is the 3rd operand
+    rn       <= o3_reg(3 downto 0) when op_reg(4 downto 3) = "11" else o1_reg(3 downto 0);   -- DJNZ, LDT addr,Rn: n is the 3rd operand
     st_rest  <= running_reg(to_integer(st_t_reg)) = '0' or ready_reg(to_integer(st_t_reg)) = '0';
     st_call  <= st_c_reg = '1' and running_reg(to_integer(st_t_reg)) = '1';
     with to_integer(idx_reg) select hdr_off <=
@@ -581,7 +605,7 @@ begin
              endsl_reg, acc_reg, c_reg, lock_reg, call_reg, op_reg, o1_reg, o2_reg, o3_reg, oi_reg, idx_reg,
              tt_reg, wv_reg, iret_reg, nops, acc_ok_reg, brd_reg, target, refn, is_wr, is_store, ptr_inc, st_rest,
              st_c_reg, st_call, src_reg, restart, cpu_we, ca, cpu_di, sig_clear,
-             rack_reg, rdat_reg, bus_ack)
+             alu_x, alu_s, alu_c, rack_reg, rdat_reg, bus_ack)
       variable period : unsigned(15 downto 0);
       variable pick   : integer;
       variable t      : integer;
@@ -589,7 +613,7 @@ begin
       variable stall  : boolean;
       variable take   : boolean;
       variable x      : unsigned(7 downto 0);
-      variable s      : unsigned(8 downto 0);
+      variable d      : unsigned(7 downto 0);
       -- one change to the thread masks per clock: thread mt, action ma
       variable mt     : unsigned(2 downto 0);
       variable ma     : natural range 0 to 4;     -- 0 none, 1 start, 2 stop, 3 error, 4 wait (not ready)
@@ -841,13 +865,13 @@ begin
             if op_reg(0) = '1' then
               state_next <= st_reg;                             -- Rn: read it first
             else
-              x := unsigned(o1_reg);
-              case op_reg(2 downto 1) is
-                when "01" => acc_next <= x;
-                when "10" => s := ('0' & acc_reg) + ('0' & x); acc_next <= s(7 downto 0); c_next <= s(8);
-                when others => s := ('0' & acc_reg) - ('0' & x); acc_next <= s(7 downto 0); c_next <= s(8);
-              end case;
+              if op_reg(2) = '0' then acc_next <= alu_x;
+              else acc_next <= alu_s(8 downto 1); c_next <= alu_c; end if;
             end if;
+          elsif op_reg = x"D8" or op_reg = x"D9" or op_reg = x"DA" then  -- LDT, JZ, JNZ with Rn: read it first
+            state_next <= st_reg;
+          elsif op_reg = x"CE" or op_reg = x"CF" then           -- INC, RSUB
+            state_next <= st_reg;
           elsif op_reg = x"FE" then                             -- LDA TICK
             acc_next <= tcnt_reg;
           elsif op_reg = x"F8" then                             -- LDT
@@ -908,9 +932,7 @@ begin
               else
                 wv_next <= brd_reg;
                 if op_reg(0) = '1' then                         -- STOREA: ACC += value + C
-                  s := ('0' & acc_reg) + ('0' & unsigned(brd_reg));
-                  if c_reg = '1' then s := s + 1; end if;
-                  acc_next <= s(7 downto 0); c_next <= s(8);
+                  acc_next <= alu_s(8 downto 1); c_next <= alu_c;
                 end if;
                 state_next <= st_sw;
               end if;
@@ -947,25 +969,27 @@ begin
             state_next <= st_next;
           end if;
 
-        when st_reg =>                                          -- a register's value: ALU or DJNZ
+        when st_reg =>                                          -- a register's value: ALU, DJNZ, LDT addr,Rn
           if rack_reg = '1' then
             x := unsigned(rdat_reg);
-            if op_reg(3) = '1' then                             -- DJNZ
-              wv_next <= std_logic_vector(x - 1);
+            if op_reg(5 downto 3) = "011" then                  -- LDT, JZ, JNZ with Rn: ACC = Rn, then
+              acc_next <= alu_x;                                -- the instruction without it ($F8-$FA)
+              op_next(5) <= '1';
+              state_next <= st_exec;
+            elsif op_reg(3) = '1' and op_reg(1 downto 0) /= "11" then   -- DJNZ, INC
+              d := (others => not op_reg(1)); d(0) := '1';      -- - 1, + 1
+              wv_next <= std_logic_vector(x + d);
               state_next <= st_regw;
             else
-              case op_reg(2 downto 1) is
-                when "01" => acc_next <= x;
-                when "10" => s := ('0' & acc_reg) + ('0' & x); acc_next <= s(7 downto 0); c_next <= s(8);
-                when others => s := ('0' & acc_reg) - ('0' & x); acc_next <= s(7 downto 0); c_next <= s(8);
-              end case;
+              if op_reg(2) = '0' then acc_next <= alu_x;
+              else acc_next <= alu_s(8 downto 1); c_next <= alu_c; end if;
               state_next <= st_next;
             end if;
           end if;
 
-        when st_regw =>                                         -- STA, DJNZ: write the register
+        when st_regw =>                                         -- STA, DJNZ, INC: write the register
           if rack_reg = '1' then
-            if op_reg(3) = '1' and wv_reg /= x"00" then pc_next <= target; end if;
+            if op_reg(4 downto 3) = "11" and wv_reg /= x"00" then pc_next <= target; end if;
             state_next <= st_next;
           end if;
 

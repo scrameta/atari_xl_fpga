@@ -1,4 +1,4 @@
-# PokeyMAX copper — spec v0.10
+# PokeyMAX copper — spec v0.11
 
 A small list processor in PokeyMAX's sample engine. It plays register-write programs from sample memory on a timer, so music, sound effects and I/O sequences cost the 6502 nothing per frame. In the spirit of the Amiga copper, it mostly moves values into registers and waits. With the copper++ instructions (an accumulator, 16 registers per thread, tables and branches), it also runs note engines for any chip from a few parameters per note.
 
@@ -11,6 +11,7 @@ Changes from v0.4, the last spec in the repo:
 - **New in v0.9: a tick in exact milliseconds,** `CCTRL` bit 3 (section 5). A `CTICKH` write now also restarts the period.
 - **New in v0.10: a call,** `CSTART` bit 7 (section 6). It runs an entry on a waiting thread, which then goes on with its `WAIT`.
 - **New in v0.10: `LDA TICK`** reads a tick counter (sections 3.2 and 5).
+- **New in v0.11: more arithmetic.** `LDT`, `JZ` and `JNZ` with a register, `INC` and `RSUB` (section 3.2).
 - Logic measured with yosys (section 10).
 
 Items marked **[open]** still need a decision. copper_pain_points.md lists further proposals.
@@ -101,15 +102,22 @@ The first byte gives the opcode; the top two bits select the group. `r` is a reg
 | `11110101 nn` | 2 | `ADD Rn` | `ACC += Rn`; C = carry out |
 | `11110110 xx` | 2 | `SUB #x` | `ACC -= x`; C = borrow (1 if ACC was below x) |
 | `11110111 nn` | 2 | `SUB Rn` | `ACC -= Rn`; C = borrow |
+| `11001111 nn` | 2 | `RSUB Rn` | `ACC = Rn - ACC`; C = borrow (1 if Rn was below ACC) |
+| `11001110 nn` | 2 | `INC Rn` | `Rn += 1`; ACC and C stay |
 | `11111110` | 1 | `LDA TICK` | `ACC` = the tick counter (section 5) |
 | `11111000 lo hi` | 3 | `LDT addr` | `ACC = RAM[addr + ACC]` (16-bit address, ACC added unsigned) |
+| `11011000 lo hi nn` | 4 | `LDT addr, Rn` | `ACC = RAM[addr + Rn]` (the same, with Rn as the index) |
 | `11111001 lo hi` | 3 | `JZ addr` | Jump if ACC = 0 |
 | `11111010 lo hi` | 3 | `JNZ addr` | Jump if ACC ≠ 0 |
+| `11011001 lo hi nn` | 4 | `JZ addr, Rn` | `ACC = Rn`; jump if it is 0 |
+| `11011010 lo hi nn` | 4 | `JNZ addr, Rn` | `ACC = Rn`; jump if it isn't 0 |
 | `11111011 lo hi` | 3 | `JC addr` | Jump if C = 1 |
 | `11111100 lo hi` | 3 | `JNC addr` | Jump if C = 0 |
 | `11111101 lo hi nn` | 4 | `DJNZ addr, Rn` | `Rn -= 1`; jump if Rn ≠ 0 |
 
-- Only `ADD`, `SUB` and `STOREA` change C. `LDA`, `STA` and the rest leave it alone.
+- Only `ADD`, `SUB`, `RSUB` and `STOREA` change C. `LDA`, `STA`, `LDT`, `INC` and the rest leave it alone.
+- `LDT`, `JZ` and `JNZ` with a register do what `LDA Rn` and the plain instruction do, in one instruction.
+- A loop upwards over a table: `INC` the index, and count with `DJNZ` in another register.
 - ACC and C are part of the thread's context, and survive waits and context switches.
 - R0–R15 live in the context area, so each `Rn` access is one RAM access (section 4). A host start loads R0–R7 from its `CPARAM`s; a `FORK` leaves the registers as they were.
 
@@ -150,7 +158,7 @@ These stop the thread and set its error flag:
 - stack overflow (a 9th level);
 - `RET` with an empty stack;
 - a `STORE`/`STOREA` pointer in the context area;
-- a reserved opcode: `$C3`, `$C9`, `$CE`, `$CF`, `$D8-$DF`.
+- a reserved opcode: `$C3`, `$C9`, `$DB-$DF`.
 
 There are no timeouts: a `WAITBIT` on a bit that never changes stalls its thread until it is stopped.
 
@@ -329,6 +337,10 @@ The next ones went through GHDL's Verilog output, which gives other totals, so v
 | v0.9 | 1436 | 370 |
 | with the call (v0.10) | 1450 | 372 |
 | with the call and `LDA TICK` (v0.10) | 1483 | 380 |
+| one adder shared by all the arithmetic | 1433 | 380 |
+| with `LDT`, `JZ` and `JNZ` with a register | 1433 | 380 |
+| with `INC` | 1470 | 380 |
+| with `RSUB` (v0.11) | 1473 | 380 |
 
 - No M9K: all thread state is in sample RAM.
 - Yosys maps muxes and state machines less tightly than Quartus, so these are upper bounds; the Quartus fitter report for the `full_quad` build is the real figure.
@@ -349,4 +361,5 @@ The next ones went through GHDL's Verilog output, which gives other totals, so v
   - a protected register storing 0.
 - `tb_sio_fifo/tb_copper_call.vhd` tests the call: a program with state in its stack, `REF` count, base, ACC and C makes the same writes in the same ticks with calls as without, at each clock around a tick. It also covers freezing, stopped threads, entries that take over, `FORK`s and starts of other threads during a call, and `CKILL`. `test_call.py` runs the same programs in the model.
 - `tb_sio_fifo/tb_copper_tick.vhd` tests the tick periods and `LDA TICK`.
+- `tb_sio_fifo/tb_copper_alu.vhd` tests the arithmetic: each result and carry, with edge values and pseudo-random ones. `test_alu.py` does the same in the model.
 - **To do:** an assembler for hand-written programs (sound effects, SIO sequences), with `STORE`/`STOREA` and the FIFO registers.
