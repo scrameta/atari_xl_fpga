@@ -168,6 +168,8 @@ begin
     -- FORKER $1400: FORK 1,$1300 (TAKER)   $1600: FORK 1,$1100 (VIB)      STALLER $1500: MOVE 0,$61; WAITCLR 1,$01; MOVE 2,$63; STOP
     poke(16#1400#, x"E10013");
     poke(16#1600#, x"E10011");
+    -- FORK3 $1900: FORK 3,$1300 (TAKER); STOP
+    poke(16#1900#, x"E30013" & x"FF");
     poke(16#1500#, x"0061" & x"CB0101" & x"0263" & x"FF");
     -- WAITER $1700: WAIT 64; MOVE 0,$71; STOP
     poke(16#1700#, x"7F" & x"0071" & x"FF");
@@ -257,6 +259,19 @@ begin
       host(25, 4); bus_rdata <= x"01"; area_en(8) <= '1'; clks(200);
       peek(24, v); check(v = 0 and nlog = 3 - p, "7b: goes on once the bit is set");
       bus_rdata <= x"00";
+    end loop;
+
+    report "7c. a call that FORKs another thread, which has run before: it starts at its new address";
+    fresh; host(21, 1); start(3, 16#17#, 16#A0#); clks(400); start(1, 16#17#, 16#A0#); clks(400);
+    start(16#81#, 16#19#, 16#C0#); clks(3 * TICKC);
+    peek(24, v); check(v = 2 and nlog = 2, "7c: TAKER made " & integer'image(nlog) & " writes, not 2");
+    if nlog = 2 then check(wlog(0).a = x"C0" and wlog(1).a = x"C1", "7c: at TAKER's registers"); end if;
+
+    report "7d. an ordinary start of another thread at each clock of a call";
+    for i in 0 to 60 loop
+      fresh; host(21, 1); start(3, 16#17#, 16#A0#); clks(150); start(1, 16#17#, 16#A0#); clks(150);
+      start(16#81#, 16#11#, 16#C0#); clks(40 + 5 * i); start(3, 16#13#, 16#B0#); clks(3 * TICKC);
+      peek(24, v); check(v = 2 and nlog = 21, "7d: " & integer'image(i) & ": " & integer'image(nlog) & " writes, not 21");
     end loop;
 
     report "8. CKILL at each clock of a call stops the thread";

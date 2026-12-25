@@ -24,6 +24,7 @@ def taker(a): a.move(0, 0x51); a.wait(2); a.move(1, 0x52); a.stop()
 def waiter(a): a.wait(64); a.move(0, 0x71); a.stop()
 def forker(a): a.fork(1, 0x1300)
 def forkvib(a): a.fork(1, 0x1100)
+def fork3(a): a.fork(3, 0x1300); a.stop()
 def staller(a): a.move(0, 0x61); a.waitclr(1, 1); a.move(2, 0x63); a.stop()
 
 
@@ -31,7 +32,7 @@ def ticker(a): a.label('t'); a.ldtick(); a.mova(0); a.wait(1); a.jump('t')
 
 
 PROGS = {0x1000: looper, 0x1100: vib, 0x1300: taker, 0x1400: forker, 0x1500: staller,
-         0x1600: forkvib, 0x1700: waiter, 0x1800: ticker}
+         0x1600: forkvib, 0x1700: waiter, 0x1800: ticker, 0x1900: fork3}
 
 
 def run(events, ticks):
@@ -87,6 +88,11 @@ def test_take_over():
     assert len(w) == 1 and m.running == m.ready == 2
     m.regs[0xC1] = 1; m.run_pass()
     assert len(w) == 2 and not m.running
+
+
+def test_fork_other():
+    m, w = run({0: [('start', 3, 0x1700, 0xA0), WAIT, ('call', 1, 0x1900, 0xC0)]}, 5)
+    assert w == [(0, 0xC0, 0x51), (2, 0xC1, 0x52)] and m.running == 2
 
 
 def test_tick():
