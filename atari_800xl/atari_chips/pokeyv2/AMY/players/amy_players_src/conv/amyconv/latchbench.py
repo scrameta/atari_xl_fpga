@@ -110,6 +110,7 @@ class Rig:
             if v & 2: m.kill(255); m.queue.clear(); self.params = []
         elif a == 0x98:
             assert not m.queue, 'start while the latch is full'
+            assert not v & 0x80, 'a call: not timed here'
             m.post(v & 7, self.reg[0x96] | self.reg[0x97] << 8, self.reg[0x9D], self.params[:8])
             self.params = []; self.starts += 1
         elif a == 0x9E:

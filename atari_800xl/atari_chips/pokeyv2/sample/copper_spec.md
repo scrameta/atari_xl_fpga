@@ -1,4 +1,4 @@
-# PokeyMAX copper — spec v0.9
+# PokeyMAX copper — spec v0.10
 
 A small list processor in PokeyMAX's sample engine. It plays register-write programs from sample memory on a timer, so music, sound effects and I/O sequences cost the 6502 nothing per frame. In the spirit of the Amiga copper, it mostly moves values into registers and waits. With the copper++ instructions (an accumulator, 16 registers per thread, tables and branches), it also runs note engines for any chip from a few parameters per note.
 
@@ -9,6 +9,7 @@ Changes from v0.4, the last spec in the repo:
 - **New: `STORE r` and `STOREA r`** read a register into sample RAM through a pointer in R15:R14. With the SIO receive FIFO, the copper can receive whole SIO transfers into sample RAM (section 9). This replaces copper_store_ext.md.
 - `CAPABILITY2` bit 3 and `$D222-$D224` now belong to the SIO FIFO (section 6).
 - **New in v0.9: a tick in exact milliseconds,** `CCTRL` bit 3 (section 5). A `CTICKH` write now also restarts the period.
+- **New in v0.10: a call,** `CSTART` bit 7 (section 6). It runs an entry on a waiting thread, which then goes on with its `WAIT`.
 - Logic measured with yosys (section 10).
 
 Items marked **[open]** still need a decision. copper_pain_points.md lists further proposals.
@@ -30,6 +31,7 @@ Items marked **[open]** still need a decision. copper_pain_points.md lists furth
 
 - **Note on:** start the channel's thread on the instrument's program. Write `CBASE` (the channel), `CADDRL`, `CADDRH`, up to 8 `CPARAM`s (they arrive in R0–R7: pitch, velocity, anything the program wants), then `CSTART`. Bytes that haven't changed since the last start needn't be written again, except the `CPARAM`s, which are counted afresh for each start.
 - **Note off:** start the same thread at the instrument's release program. A start replaces whatever the thread was waiting in.
+- **Pitch bend or vibrato:** call the thread (`CSTART` bit 7, section 6). The entry writes the pitch and `STOP`s, and the note's program carries on, retriggers included.
 - The program ends with `STOP`, or the CPU stops it with `CKILL`.
 
 Because register accesses are relative to the base, one program serves every channel:
@@ -186,7 +188,7 @@ Ten registers at the free end of the SAMPLE block:
 | `$D295` | `CCTRL` | bit 0 run; bit 1 `STOPALL` strobe; bit 2 `SYNC` strobe; bit 3 `MS`: the tick period is in ms | bit 0 run; bit 3 `MS`; bit 5 frozen; bit 6 a start is waiting in the latch; bit 7 a thread has an error |
 | `$D296` | `CADDRL` | start address, low byte | — |
 | `$D297` | `CADDRH` | start address, high byte | — |
-| `$D298` | `CSTART` | thread number: start it at `CADDR` with base `CBASE` and the `CPARAM`s written since the last `CSTART` | mask of running threads |
+| `$D298` | `CSTART` | bits 2–0 thread number: start it at `CADDR` with base `CBASE` and the `CPARAM`s written since the last `CSTART`; bit 7: call it instead; write bits 3–6 as 0 | mask of running threads |
 | `$D299` | `CKILL` | mask: stop those threads | mask of threads stopped by an error |
 | `$D29A` | `CSIG` | mask: clear those signal flags | signal flags |
 | `$D29B` | `CTICKL` | tick period in scanlines, or ms with `MS` set; low byte (taken on the `CTICKH` write) | — |
@@ -199,6 +201,14 @@ Ten registers at the free end of the SAMPLE block:
   - It is served between two instructions of another thread, or between slices.
   - The started thread gets wait 0, an empty stack, ACC = 0 and C = 0.
   - While the latch is full (`CCTRL` bit 6), the 6502 must not write `CPARAM` or `CSTART`. So a start to a busy thread can make the 6502 wait at its next one; in practice the players don't (copper_pain_points.md item 1).
+- **A call** (`CSTART` bit 7) runs an entry on a waiting thread without losing the program it is in.
+  - The entry runs to its `STOP`, and the thread then goes on with the rest of its `WAIT`. Its PC, base, ACC, C, stack and `REF` counts are as they were.
+  - The entry has its own base (`CBASE`), ACC = 0 and C = 0. **R0–R15 are the thread's own,** and `CPARAM`s go to R0 up, as in a start. So the entry can change what the program does next, but a program that is called with parameters must not keep anything in those registers.
+  - It runs as one slice, as if locked, so keep it short: other threads and the tick wait until it ends. A tick that comes meanwhile is counted straight after it; a second one would be lost.
+  - Its `CALL`s and `REF`s stack above the thread's own, sharing the 8 entries.
+  - A call to a stopped thread is an ordinary start. A call to a busy one waits in the latch like any start, and one to a waiting thread is served between slices.
+  - While run = 0, a call to a waiting thread stays in the latch (`CCTRL` bit 6 stays 1). Set run = 1 before waiting for the latch.
+  - An entry that executes `WAIT`, stalls on `WAITBIT`/`WAITCLR`, or `FORK`s its own thread takes the thread over: the program that was waiting is gone, as after an ordinary start. An error or a `KILL` stops the thread.
 - **Run and freeze.** With run = 0, each thread stops at its next instruction outside a `LOCK`. `CCTRL` bit 5 reads 1 once run is 0 and no thread is loaded. At that point the 6502 may write the chips itself, without landing in the middle of a locked sequence. Setting run = 1 resumes every thread where it was.
 - **`STOPALL`** stops every thread, clears the error and signal flags, empties the start latch and resets the `CPARAM` count. Power-on does the same. Nothing in PokeyMAX sees an Atari reset, so software writes `STOPALL` before uploading or starting programs.
 
@@ -238,7 +248,8 @@ The first 512 bytes of sample RAM, `$0000-$01FF`, hold 64 bytes per thread (thre
 | 4 | bits 3–0 stack depth, bit 4 count bit 8, bit 5 carry, bit 6 running, bit 7 error |
 | 5 | count bits 7–0: instructions left at this level (0 = unlimited) |
 | 6 | ACC |
-| 7–15 | unused |
+| 8–14 | the last call's start header, laid out like 0–6 |
+| 7, 15 | unused |
 | 16–31 | R0–R15 (R14/R15: the `STORE` pointer) |
 | 32–63 | stack: 8 × (return address low, high, outer count, unused) |
 
@@ -306,6 +317,13 @@ st16:   STORE $0D           ; 16 of these, 32 bytes
 | with `STORE` and `STOREA` (v0.8) | 1441 | 350 |
 | with the 1 ms tick (v0.9) | 1454 | 370 |
 
+The next ones went through GHDL's Verilog output, which gives other totals, so v0.9 is measured again:
+
+| | LUTs | Flip-flops |
+|---|---|---|
+| v0.9 | 1436 | 370 |
+| with the call (v0.10) | 1469 | 372 |
+
 - No M9K: all thread state is in sample RAM.
 - Yosys maps muxes and state machines less tightly than Quartus, so these are upper bounds; the Quartus fitter report for the `full_quad` build is the real figure.
 - v0.4's estimate of 410–590 LEs was for the copper before copper++.
@@ -323,4 +341,5 @@ st16:   STORE $0D           ; 16 of these, 32 bytes
   - 40 `STOREA`s across a page boundary, with the checksum and the final pointer checked;
   - the context-area error, also for a pointer that wraps past `$FFFF`;
   - a protected register storing 0.
+- `tb_sio_fifo/tb_copper_call.vhd` tests the call: a program with state in its stack, `REF` count, base, ACC and C makes the same writes in the same ticks with calls as without, at each clock around a tick. It also covers freezing, stopped threads, entries that take over, and `CKILL`. `test_call.py` runs the same programs in the model.
 - **To do:** an assembler for hand-written programs (sound effects, SIO sequences), with `STORE`/`STOREA` and the FIFO registers.
