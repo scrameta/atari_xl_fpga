@@ -10,7 +10,7 @@ exactly this source.
 | `players/amybox` | AMY Music Box | `make` (`make check`) |
 | `conv/amyconv` | the POKEY/MOD conversions, four sets | `./build.sh`; `python3 copbench.py N [secs]` checks set N |
 | `players/common/cop.h` | the C copper driver (held event, combined entries) | |
-| `copper` | `amycop.py` (the copper note engine), `copgen.py` (image, XEX loader segment, `.h`/`.inc`), `copper.py` (the copper model and assembler), `copsim.py` (replays a player log through the copper and AMY models, against the engine version), `test_store.py` and `test_call.py` (test `STORE`/`STOREA` and calls in the model), `tools/` (the engine and AMY models) | |
+| `copper` | `amycop.py` (the copper note engine), `copgen.py` (image, XEX loader segment, `.h`/`.inc`), `copper.py` (the copper model and assembler), `copsim.py` (replays a player log through the copper and AMY models, against the engine version), `test_store.py` and `test_call.py` (test `STORE`/`STOREA` calls and `LDA TICK` in the model), `tools/` (the engine and AMY models) | |
 | `conv/asma` | the eight SAP files the conversion sets need, from ASMA | |
 
 Needs cc65 on PATH (`CC65_HOME` for amyconv's ld65 config), Python 3 with py65 and numpy, and a C

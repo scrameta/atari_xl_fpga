@@ -23,6 +23,7 @@ copper++ (per thread: ACC, carry C, R0-R15 in the context area; Z means ACC = 0)
   F8 lo hi  LDT addr      ACC = RAM[addr + ACC]
   F9 lo hi  JZ addr       (ACC = 0)    FA JNZ    FB JC    FC JNC
   FD lo hi n DJNZ addr,Rn Rn -= 1; jump if Rn != 0
+  FE        LDA TICK      ACC = the tick counter, 8 bits
   CC r      STORE r       RAM[R15:R14] = register base+r (0 if the copper may not read it), then
                           R15:R14 += 1; a pointer in $0000-$01FF stops the thread: error
   CD r      STOREA r      the same, and ACC += that byte + C, C = carry
@@ -76,6 +77,7 @@ class Model:
         self.cur = 0
         self.writes = []
         self.tick = 0
+        self.tcnt = 0                     # LDA TICK: the ticks that counted the waits
         self.queue = []                   # host starts not yet served: (t, addr, base, params, tick, call)
         self.blocked = 0                  # serve attempts that found the next start's thread busy
         self.late = 0                     # starts served in a later tick than they were made
@@ -175,7 +177,7 @@ class Model:
         ipc = th.pc
         op = self.fetch(th)
         o = [self.fetch(th) for _ in range(nops(op))]
-        if 0xF0 <= op <= 0xFD or op in (0xC1, 0xC2, 0xCC, 0xCD): self.ppops += 1
+        if 0xF0 <= op <= 0xFE or op in (0xC1, 0xC2, 0xCC, 0xCD): self.ppops += 1
         top = op >> 6
         if top == 0:                                    # MOVE
             self.write((th.base + (op & 63)) & 255, o[0]); self.count(th)
@@ -271,6 +273,8 @@ class Model:
             k = o[2] & 15; th.r[k] = (th.r[k] - 1) & 255; self.ramacc += 2
             if th.r[k]: th.pc = o[0] | o[1] << 8
             self.count(th)
+        elif op == 0xFE:                                # LDA TICK
+            th.acc = self.tcnt; self.count(th)
         else:                                           # reserved
             self.fail(bit); return 'save'
         return 'go'
@@ -329,6 +333,7 @@ class Model:
                     return
 
     def do_tick(self):
+        self.tcnt = (self.tcnt + 1) & 255
         for t in range(8):
             bit = 1 << t
             if self.running & bit and not self.ready & bit:
@@ -385,6 +390,7 @@ class Asm:
     def sta(self, n): self.b += [0xF1, n]
     def lda(self, v): self.b += [0xF2, v & 255]
     def ldr(self, n): self.b += [0xF3, n]
+    def ldtick(self): self.b += [0xFE]
     def add(self, v): self.b += [0xF4, v & 255]
     def addr(self, n): self.b += [0xF5, n]
     def sub(self, v): self.b += [0xF6, v & 255]
