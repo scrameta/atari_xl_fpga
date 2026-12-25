@@ -5,7 +5,7 @@
 -- RAM on a common tick, so music, sound effects and I/O sequences cost the
 -- 6502 nothing per frame; with the copper++ instructions (an accumulator, 16
 -- registers per thread, tables and branches) it also runs note engines for
--- any chip from a few parameters per note. See copper_spec.md (v0.10).
+-- any chip from a few parameters per note. See copper_spec.md (v0.11).
 --
 -- Host registers (cpu_addr is the sample engine's ADDR, $D280 + 0..31; the
 -- copper's are 21..30 = $D295-$D29E, shown here as $D295 + 0..9):
