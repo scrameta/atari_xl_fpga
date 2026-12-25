@@ -22,9 +22,9 @@ plays voice v), from the same 50 Hz frame loop:
 
 CADDRL picks the entry for the voice's current instrument (the player keeps track of it, as the
 engine did); CADDRH picks the Rev C mode's entries and changes only with R. Before each start
-the 6502 waits for CCTRL bit 6 (the start latch is free). The closed hat's note-off straight
-after its note-on, and the wires' choke, wait there until the copper has finished the note-on:
-see `copper_pain_points.md` in the copper package.
+the 6502 waits for CCTRL bit 6 (the start latch is free). In practice it is free:
+the copper finishes a note-on before the player can send the next start, even for the closed hat's
+note-off straight after its note-on, or the wires' choke. See `sample/copper_pain_points.md`, item 1.
 
 ## The copper note engine
 

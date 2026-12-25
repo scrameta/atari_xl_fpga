@@ -6,8 +6,9 @@ LOG: "time reg value" lines, time in ms (--frames: in 20 ms frames). reg 0-7: AM
 written by the 6502 itself; $95-$9E: the copper's registers. IMAGE.bin is the copper note
 engine (copgen.py), at $E000. The copper runs on a 1 ms tick and is instant within it (it runs
 until every thread rests after each 6502 write), so its AMY writes are interleaved with the
-6502's in the order they would reach the chip. A start is an error unless the player has set that tick
-(CCTRL bit 3, MS, and CTICK = 1).
+6502's in the order they would reach the chip. So it can't say how long the 6502 waits on the start
+latch (in practice it doesn't: copper_pain_points.md, item 1). A start is an error
+unless the player has set that tick (CCTRL bit 3, MS, and CTICK = 1).
 
 Writes OUTDIR/copper.chip.txt and .wav. With --ref, also renders the engine version's log
 through engine.py and compares (per ms AMY writes and audio)."""
@@ -30,8 +31,6 @@ def replay(lines, img, base=0xE000):
     stats = collections.Counter()
     now = 0
     last = {}                     # thread -> the time of its last start
-    cost = {}                     # thread -> (RAM accesses, AMY commands) of its last start
-    spins = []                    # (t, estimated 6502 wait in us at fast RAM, at slow RAM)
     def run():
         n0 = len(m.writes)
         m.run_pass()
@@ -59,16 +58,10 @@ def replay(lines, img, base=0xE000):
             th = v & 7
             if last.get(th) == t:
                 stats['starts right after one to the same thread'] += 1
-                ra, nc = cost[th]
-                # the 6502 waits for the earlier start to finish: its RAM accesses (core-clock
-                # RAM, ~35 ns, or 2 x PHI2 slots, 280 ns) and AMY commands (~2.44 us each)
-                spins.append((t, max(0, ra * 0.035 + nc * 2.44 - 10), max(0, ra * 0.28 + nc * 2.44 - 10)))
             last[th] = t
             m.post(th, caddr[0] | caddr[1] << 8, cbase, params[:8]); params = []
             stats['CSTART'] += 1
-            r0, c0 = m.ramacc, sum(1 for x in m.writes if x[1] == 0xC0)
             run()
-            cost[th] = (m.ramacc - r0, sum(1 for x in m.writes if x[1] == 0xC0) - c0)
             continue
         elif r == 0x99: m.host_kill(v); stats['CKILL'] += 1
         elif r in (0x9B, 0x9C):
@@ -81,7 +74,6 @@ def replay(lines, img, base=0xE000):
         run()
     for k in range(2000):                               # let the tails finish
         now += 1; m.tick = now; m.do_tick(); run()
-    m.spins = spins
     return chip, m, stats
 
 
@@ -119,13 +111,6 @@ def main():
     print('  ' + ', '.join('%s %d' % kv for kv in sorted(st.items())))
     print('  copper: %d instructions, %d RAM accesses (%.0f, %.0f per start)' % (
         m.instr, m.ramacc, m.instr / max(1, st['starts']), m.ramacc / max(1, st['starts'])))
-    if m.spins:
-        fr = collections.defaultdict(lambda: [0, 0])
-        for t, f, s_ in m.spins:
-            fr[t // 20][0] += f; fr[t // 20][1] += s_
-        worst = max(fr.values(), key=lambda x: x[1])
-        print('  6502 waiting on the start latch (estimate): %d starts; %.0f / %.0f us per such start, worst frame %.0f / %.0f us (core-clock RAM / 2xPHI2 RAM)' % (
-            len(m.spins), sum(x[1] for x in m.spins) / len(m.spins), sum(x[2] for x in m.spins) / len(m.spins), worst[0], worst[1]))
     if a.ref:
         ref = load_log(a.ref, a.frames)
         if a.ms: ref = [l for l in ref if l[0] < a.ms]

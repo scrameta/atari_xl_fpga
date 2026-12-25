@@ -39,11 +39,11 @@ CADDRL is the entry for the voice's instrument; CADDRH picks the Rev C mode's en
 start the player waits for the start latch (CCTRL bit 6).
 
 The player holds each event back for a moment: when the next one is for the same voice and
-instrument, the two go as one start of a combined entry (on the next page of stubs), so the 6502
-doesn't wait for the copper to finish the first: select then on, on then off, two ons with the same
-band limit (a legato pair: the second note and level as R3, R4), off then on. Otherwise the held
-event goes first. It goes in any case when the stream waits for the next frame. The vibrato now goes through the copper
-too: the 6502 can't write the chip while the copper may be in the middle of a command. Where the
+instrument, the two go as one start of a combined entry (on the next page of stubs):
+select then on, on then off, two ons with the same band limit (a legato pair: the second note and level as R3, R4), off then on. Otherwise the held
+event goes first. It goes in any case when the stream waits for the next frame. This was meant to save
+the 6502 a wait for the copper to finish the first event, but it isn't needed for that: the player
+never waits without it either (see Checks). The vibrato now goes through the copper too: the 6502 can't write the chip while the copper may be in the middle of a command. Where the
 6502 does write the chip (set-up, the Rev C lock and unlock, a new tune's cut to silence) it stops
 the copper's threads first.
 
@@ -287,22 +287,22 @@ write logged per frame; the log through the copper model and the AMY model (`cop
 engine version (the same tune's writes as `preview.py` makes them, through `engine.py`). The whole of
 every tune, Rev C on (off is the same or less):
 
-| Tune | Max cycles/frame | Copper vs engine version | Starts right after one to the same voice | 6502 latch wait, worst frame (core-clock / 2×PHI2 RAM) |
-|---|---|---|---|---|
-| Draconus | 3,966 | bit-identical | 42 | 0.34 / 1.3 ms |
-| Zybex | 2,637 | bit-identical | 1 | 0.09 / 0.3 ms |
-| Warhawk | 3,409 | bit-identical | 50 | 0.26 / 0.9 ms |
-| Happy Train | 2,614 | bit-identical | 684 | 0.23 / 1.3 ms |
-| Axel F | 2,633 | bit-identical | 172 | 0.09 / 0.3 ms |
-| Bitter Reality | 2,322 | bit-identical | 461 | 0 / 0.01 ms |
-| International Karate | 2,633 | bit-identical | 293 | 0.23 / 1.4 ms |
-| Jet Set Willy | 2,968 | bit-identical | 64 | 0.17 / 0.6 ms |
-| Axel F (MOD) | 4,888 | bit-identical | 1,561 | 0.37 / 1.6 ms |
+| Tune | Max cycles/frame | Copper vs engine version | Starts right after one to the same voice |
+|---|---|---|---|
+| Draconus | 3,966 | bit-identical | 42 |
+| Zybex | 2,637 | bit-identical | 1 |
+| Warhawk | 3,409 | bit-identical | 50 |
+| Happy Train | 2,614 | bit-identical | 684 |
+| Axel F | 2,633 | bit-identical | 172 |
+| Bitter Reality | 2,322 | bit-identical | 461 |
+| International Karate | 2,633 | bit-identical | 293 |
+| Jet Set Willy | 2,968 | bit-identical | 64 |
+| Axel F (MOD) | 4,888 | bit-identical | 1,561 |
 
 (Rev C off: the first millisecond differs by the set-up writes only; the audio is bit-identical.)
-The waits are estimates. What still waits is mostly a vibrato jump just before a note on the same
-voice (one AMY command), and in the MOD an off then an on with another instrument (no select while
-looping), which no combined entry covers.
+The 6502 never waits on the start latch: with the player in py65 against a timed copper model, no
+frame of any tune does, vibrato included, with the events merged or not (`NOMERGE`). See
+`sample/copper_pain_points.md`, item 1.
 
 The player clears its variables at start, so the same writes come out whatever the loader left in
 memory (checked in py65 with the RAM filled with random bytes). Before, `reqx` (OPTION's
