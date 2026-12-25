@@ -1,4 +1,4 @@
-# PokeyMAX copper — spec v0.8
+# PokeyMAX copper — spec v0.9
 
 A small list processor in PokeyMAX's sample engine. It plays register-write programs from sample memory on a timer, so music, sound effects and I/O sequences cost the 6502 nothing per frame. In the spirit of the Amiga copper, it mostly moves values into registers and waits. With the copper++ instructions (an accumulator, 16 registers per thread, tables and branches), it also runs note engines for any chip from a few parameters per note.
 
@@ -8,6 +8,7 @@ Changes from v0.4, the last spec in the repo:
 - **The context area moved** from `$FE00-$FFFF` to `$0000-$01FF`, the start of sample RAM (section 7), so it is in the same place whatever the size of the RAM, and the rest is one block.
 - **New: `STORE r` and `STOREA r`** read a register into sample RAM through a pointer in R15:R14. With the SIO receive FIFO, the copper can receive whole SIO transfers into sample RAM (section 9). This replaces copper_store_ext.md.
 - `CAPABILITY2` bit 3 and `$D222-$D224` now belong to the SIO FIFO (section 6).
+- **New in v0.9: a tick in exact milliseconds,** `CCTRL` bit 3 (section 5). A `CTICKH` write now also restarts the period.
 - Logic measured with yosys (section 10).
 
 Items marked **[open]** still need a decision. copper_pain_points.md lists further proposals.
@@ -17,7 +18,7 @@ Items marked **[open]** still need a decision. copper_pain_points.md lists furth
 - Programs live in the **64 KiB sample RAM**, shared with sample playback, and are uploaded with RAMADDR/RAMDATAINC.
 - **8 threads.** Each has its own program counter, wait counter, register base, carry and accumulator, 16 registers R0–R15, and an 8-entry return stack. Typically there is one thread per sound channel: each channel repeats its own patterns, so separate threads compress much better than one thread for the whole chip.
 - **Thread state is kept in sample RAM**, in a 512-byte context area at `$0000-$01FF` (section 7). While the copper runs, that area belongs to it: load programs and samples from `$0200` up.
-- Threads run on a common **tick**, by default one per video frame, counted from the Atari's own clock (section 5). On each tick, every running thread whose wait has run out executes instructions until its next `WAIT`.
+- Threads run on a common **tick**, by default one per video frame, counted from the Atari's own clock, or optionally in exact milliseconds (section 5). On each tick, every running thread whose wait has run out executes instructions until its next `WAIT`.
 - Register accesses go through the same internal register path as CPU accesses, so the copper can drive every chip: the four POKEYs, both SIDs, both PSGs, COVOX and the sample player itself, and AMY.
 - Builds: only the 10M16 build with 64 KiB sample RAM has the copper so far (`enable_copper`). The copper itself also works with a smaller RAM; the current players don't, as their program is at `$E000` and they check for 64 KiB.
 
@@ -169,8 +170,11 @@ There are no timeouts: a `WAITBIT` on a bit that never changes stalls its thread
 
 PokeyMAX sits in the POKEY socket and sees no video signals, so it can't detect the VBI itself. But it doesn't need to: the tick counts periods of POKEY's own 15 kHz base clock (PHI2/114), and an ANTIC scanline is exactly 114 PHI2 cycles. A period of **312** (PAL) or **262** (NTSC) is therefore exactly one frame, from the same crystal, and once aligned it stays aligned.
 
-- `CTICK` sets the period in scanlines (1–65535). Other rates, such as 156 for a tune that runs twice a frame, or 16 for a "1 ms" tick (1.03 ms PAL, 1.02 ms NTSC), are just other values.
+- `CTICK` sets the period in scanlines (1–65535). Other rates, such as 156 for a tune that runs twice a frame, are just other values.
 - `CTICK = 0` gives the default, 312. NTSC software writes 262.
+- **Milliseconds.** With `CCTRL` bit 3 (`MS`) set, `CTICK` counts milliseconds instead: 1 gives a 1 ms tick, 20 a 20 ms one. They are divided from the 57.344 MHz core clock, so they are the same in PAL and NTSC, and one is always 4,096 clocks of AMY's 4.096 MHz chip clock, but they drift against the video frame. AMY needn't be in the build. `CTICK = 0` is still 312, so set the period.
+- `MS` is a level, like run: set it in every `CCTRL` write, or the tick goes back to scanlines.
+- A `CTICKH` write restarts the count, so the next tick comes one whole new period later. (Before v0.9 the count carried on; if it had already passed the new period, no tick came until it wrapped at 65,536, about 4 s.) To change the period of a tune locked to the frame, write `SYNC` from the VBI again.
 - The phase starts arbitrary. The `SYNC` strobe (`CCTRL` bit 2) restarts the count and gives a tick at once; writing it once from the VBI locks ticks to the frame.
 
 ## 6. Control registers, IRQ and feature flags
@@ -179,14 +183,14 @@ Ten registers at the free end of the SAMPLE block:
 
 | Address | Name | Write | Read |
 |---|---|---|---|
-| `$D295` | `CCTRL` | bit 0 run; bit 1 `STOPALL` strobe; bit 2 `SYNC` strobe | bit 0 run; bit 5 frozen; bit 6 a start is waiting in the latch; bit 7 a thread has an error |
+| `$D295` | `CCTRL` | bit 0 run; bit 1 `STOPALL` strobe; bit 2 `SYNC` strobe; bit 3 `MS`: the tick period is in ms | bit 0 run; bit 3 `MS`; bit 5 frozen; bit 6 a start is waiting in the latch; bit 7 a thread has an error |
 | `$D296` | `CADDRL` | start address, low byte | — |
 | `$D297` | `CADDRH` | start address, high byte | — |
 | `$D298` | `CSTART` | thread number: start it at `CADDR` with base `CBASE` and the `CPARAM`s written since the last `CSTART` | mask of running threads |
 | `$D299` | `CKILL` | mask: stop those threads | mask of threads stopped by an error |
 | `$D29A` | `CSIG` | mask: clear those signal flags | signal flags |
-| `$D29B` | `CTICKL` | tick period in scanlines, low byte (taken on the `CTICKH` write) | — |
-| `$D29C` | `CTICKH` | high byte; the period takes effect on this write | — |
+| `$D29B` | `CTICKL` | tick period in scanlines, or ms with `MS` set; low byte (taken on the `CTICKH` write) | — |
+| `$D29C` | `CTICKH` | high byte; the new period starts on this write | — |
 | `$D29D` | `CBASE` | register base for `CSTART` | — |
 | `$D29E` | `CPARAM` | the next start parameter: R0, R1, … R7 of the started thread (at most 8; more are ignored) | — |
 
@@ -210,15 +214,15 @@ Ten registers at the free end of the SAMPLE block:
 | `$D225-$D22F` | reserved | |
 
 - `$D22C` stays reserved, so it isn't confused with CONFIG at `$D20C`/`$D21C`.
-- **Detect:** a core without the wider window shows POKEY 3 (or a POKEY 1 shadow) at `$D220` even with the configuration mapped. So software checks the version string first (1.41 or later), then reads `CAPABILITY2`.
+- **Detect:** a core without the wider window shows POKEY 3 (or a POKEY 1 shadow) at `$D220` even with the configuration mapped. So software maps the configuration, checks that `$D21C` reads 1, and then reads RESTRICT (`$D217`): bit 7 is 0 on a core with the wider window, and 1 on an older one. Only if it is 0 does it read `CAPABILITY2`.
 - With RESTRICT2 COPPER = 0 (or RESTRICT SAMPLE = 0), the copper's registers are hidden and read as shadows like the rest of the SAMPLE area.
 
 **Typical start.**
 1. Write `STOPALL`.
 2. Upload the program.
-3. Set the tick period.
+3. Set the tick period (`CTICKL`, then `CTICKH`).
 4. Write `CADDR`, `CBASE`, any `CPARAM`s and `CSTART = 0`.
-5. Set `CCTRL` run.
+5. Set `CCTRL` run, and `MS` if the period is in ms.
 
 Thread 0 sets each channel's `BASE`, `FORK`s the channel threads and `STOP`s. Optionally write `SYNC` from the VBI once.
 
@@ -300,6 +304,7 @@ st16:   STORE $0D           ; 16 of these, 32 bytes
 | copper v0.7.1 | 1294 | 350 |
 | with `STORE` | 1402 | 350 |
 | with `STORE` and `STOREA` (v0.8) | 1441 | 350 |
+| with the 1 ms tick (v0.9) | 1454 | 370 |
 
 - No M9K: all thread state is in sample RAM.
 - Yosys maps muxes and state machines less tightly than Quartus, so these are upper bounds; the Quartus fitter report for the `full_quad` build is the real figure.
