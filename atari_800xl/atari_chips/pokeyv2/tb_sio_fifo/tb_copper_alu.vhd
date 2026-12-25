@@ -1,4 +1,4 @@
--- GHDL testbench for the copper's arithmetic: ADD, SUB (#x and Rn), ADC, SBC, RSUB, INC, DJNZ, and
+-- GHDL testbench for the copper's arithmetic: ADD, SUB (#x and Rn), RSUB, INC, DJNZ, and
 -- LDT, JZ and JNZ with a register (copper_spec.md section 3.2). One program runs with many operands; its
 -- register writes give each result and carry, and are checked against the values worked out here. The RAM
 -- answers after 0 to 3 extra clocks.
@@ -72,8 +72,8 @@ begin
     variable exp    : log_t;
     variable nexp   : natural := 0;
     variable v, a, b, c, seed : natural := 0;
-    type ops_t is array (0 to 6) of natural;           -- ADD #, ADD, SUB #, SUB, ADC, SBC, RSUB
-    constant OPS : ops_t := (16#F4#, 16#F5#, 16#F6#, 16#F7#, 16#C9#, 16#C3#, 16#CF#);
+    type ops_t is array (0 to 4) of natural;           -- ADD #, ADD, SUB #, SUB, RSUB
+    constant OPS : ops_t := (16#F4#, 16#F5#, 16#F6#, 16#F7#, 16#CF#);
     type edge_t is array (0 to 7) of natural;
     constant EDGE : edge_t := (0, 1, 2, 127, 128, 129, 254, 255);
     variable imm : ops_t;                              -- where the #x operands are
@@ -140,8 +140,6 @@ begin
         case i is
           when 0 | 1  => s := a + b;
           when 2 | 3  => s := a - b;
-          when 4      => s := a + b + c;
-          when 5      => s := a - b - c;
           when others => s := b - a;
         end case;
         want(i, s mod 256);
@@ -164,7 +162,7 @@ begin
     clks(10); reset_n <= '1'; clks(10);
     host(29, 16#A0#); host(21, 1);
 
-    report "1. ADD, SUB, ADC, SBC, RSUB: the result and the carry";
+    report "1. ADD, SUB, RSUB: the result and the carry";
     for i in EDGE'range loop
       for j in EDGE'range loop
         for k in 0 to 1 loop
@@ -221,20 +219,25 @@ begin
     check(wlog(0) = 16#A000# + (255 * 7 + 3) mod 256, "3: LDT $30F0,R0 with R0 = 255");
 
     report "4. each counts as one instruction inside a REF";
-    -- REF $1480,6; MOVA 0; STOP       $1480: LDA #5; INC R0; RSUB R0; ADC R1; LDT $3000,R1; JZ +2,R1; then, not run, MOVE 1,1; MOVE 2,2
+    -- REF $1480,6; MOVA 0; STOP       $1480: LDA #5; INC R0; RSUB R0; ADD R1; LDT $3000,R1; JZ +2,R1; then, not run, MOVE 1,1; MOVE 2,2
     pc := 16#1400#; e_addr(16#80# + 5, 16#1480#); e(16#F0#, 0); e(16#FF#);
-    pc := 16#1480#; e(16#F2#, 5); e(16#CE#, 0); e(16#CF#, 0); e(16#C9#, 1); e_addr(16#D8#, 16#3000#); e(1);
+    pc := 16#1480#; e(16#F2#, 5); e(16#CE#, 0); e(16#CF#, 0); e(16#F5#, 1); e_addr(16#D8#, 16#3000#); e(1);
     e_addr(16#D9#, pc + 6); e(1); e(1, 1); e(2, 2);
     a := 9; b := 3; c := 0; run(16#1400#); want(0, 3); compare("4");
 
     report "5. the opcodes still reserved stop the thread with an error";
-    for i in 16#D8# to 16#E0# loop
-      v := i; if i = 16#E0# then v := 16#D8#; end if;  -- the last: not an error
+    for i in 16#D8# to 16#E2# loop
+      case i is
+        when 16#E0# => v := 16#C3#;
+        when 16#E1# => v := 16#C9#;
+        when 16#E2# => v := 16#D8#;                    -- the last: not an error
+        when others => v := i;
+      end case;
       pc := 16#1500#; e(v); e(4, 16#15#); e(0); e(0, 1);  -- LDT, JZ, JNZ $1504,R0; MOVE 0,1; STOP
       e(16#FF#);
       run(16#1500#);
       cpu_addr <= std_logic_vector(to_unsigned(25, 5)); clks(2);
-      if v <= 16#DA# then check(cpu_do = x"00" and nlog >= 1, "5: opcode " & integer'image(v) & " gave an error");
+      if v >= 16#D8# and v <= 16#DA# then check(cpu_do = x"00" and nlog >= 1, "5: opcode " & integer'image(v) & " gave an error");
       else check(cpu_do = x"02" and nlog = 0, "5: opcode " & integer'image(v) & " didn't stop the thread"); end if;
     end loop;
 

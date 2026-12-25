@@ -11,7 +11,7 @@ Changes from v0.4, the last spec in the repo:
 - **New in v0.9: a tick in exact milliseconds,** `CCTRL` bit 3 (section 5). A `CTICKH` write now also restarts the period.
 - **New in v0.10: a call,** `CSTART` bit 7 (section 6). It runs an entry on a waiting thread, which then goes on with its `WAIT`.
 - **New in v0.10: `LDA TICK`** reads a tick counter (sections 3.2 and 5).
-- **New in v0.11: more arithmetic.** `LDT`, `JZ` and `JNZ` with a register, `INC`, `RSUB`, `ADC` and `SBC` (section 3.2).
+- **New in v0.11: more arithmetic.** `LDT`, `JZ` and `JNZ` with a register, `INC` and `RSUB` (section 3.2).
 - Logic measured with yosys (section 10).
 
 Items marked **[open]** still need a decision. copper_pain_points.md lists further proposals.
@@ -102,8 +102,6 @@ The first byte gives the opcode; the top two bits select the group. `r` is a reg
 | `11110101 nn` | 2 | `ADD Rn` | `ACC += Rn`; C = carry out |
 | `11110110 xx` | 2 | `SUB #x` | `ACC -= x`; C = borrow (1 if ACC was below x) |
 | `11110111 nn` | 2 | `SUB Rn` | `ACC -= Rn`; C = borrow |
-| `11001001 nn` | 2 | `ADC Rn` | `ACC += Rn + C`; C = carry out |
-| `11000011 nn` | 2 | `SBC Rn` | `ACC -= Rn + C`; C = borrow |
 | `11001111 nn` | 2 | `RSUB Rn` | `ACC = Rn - ACC`; C = borrow (1 if Rn was below ACC) |
 | `11001110 nn` | 2 | `INC Rn` | `Rn += 1`; ACC and C stay |
 | `11111110` | 1 | `LDA TICK` | `ACC` = the tick counter (section 5) |
@@ -117,7 +115,7 @@ The first byte gives the opcode; the top two bits select the group. `r` is a reg
 | `11111100 lo hi` | 3 | `JNC addr` | Jump if C = 0 |
 | `11111101 lo hi nn` | 4 | `DJNZ addr, Rn` | `Rn -= 1`; jump if Rn ≠ 0 |
 
-- Only `ADD`, `SUB`, `ADC`, `SBC`, `RSUB` and `STOREA` change C. `LDA`, `STA`, `LDT`, `INC` and the rest leave it alone, so a 16-bit sum can load and store between its two halves.
+- Only `ADD`, `SUB`, `RSUB` and `STOREA` change C. `LDA`, `STA`, `LDT`, `INC` and the rest leave it alone.
 - `LDT`, `JZ` and `JNZ` with a register do what `LDA Rn` and the plain instruction do, in one instruction.
 - A loop upwards over a table: `INC` the index, and count with `DJNZ` in another register.
 - ACC and C are part of the thread's context, and survive waits and context switches.
@@ -160,7 +158,7 @@ These stop the thread and set its error flag:
 - stack overflow (a 9th level);
 - `RET` with an empty stack;
 - a `STORE`/`STOREA` pointer in the context area;
-- a reserved opcode: `$DB-$DF`.
+- a reserved opcode: `$C3`, `$C9`, `$DB-$DF`.
 
 There are no timeouts: a `WAITBIT` on a bit that never changes stalls its thread until it is stopped.
 
@@ -342,8 +340,7 @@ The next ones went through GHDL's Verilog output, which gives other totals, so v
 | one adder shared by all the arithmetic | 1433 | 380 |
 | with `LDT`, `JZ` and `JNZ` with a register | 1433 | 380 |
 | with `INC` | 1470 | 380 |
-| with `RSUB` | 1473 | 380 |
-| with `ADC` and `SBC` (v0.11) | 1474 | 380 |
+| with `RSUB` (v0.11) | 1473 | 380 |
 
 - No M9K: all thread state is in sample RAM.
 - Yosys maps muxes and state machines less tightly than Quartus, so these are upper bounds; the Quartus fitter report for the `full_quad` build is the real figure.
