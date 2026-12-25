@@ -12,8 +12,8 @@
  * start waits for the latch.  In practice it is free by then: this driver takes longer between
  * two starts than the copper takes for a note (copper_pain_points.md, item 1).  The last event
  * is still held back, though it isn't needed to avoid a wait: when the next one is for the
- * same voice and instrument, the two go as one start of a combined entry (select then on, on then off, two ons with the same harmonics, off then
- * on); otherwise the held one goes first.  cop_flush() sends the held event: call it
+ * same voice and instrument, the two go as one start of a combined entry (select then on, on then
+ * off, two ons with the same harmonics, off then on); otherwise the held one goes first.  cop_flush() sends the held event: call it
  * before the player waits for the next frame (the held event then still goes in the same
  * 1 ms tick).  cop_stop() and cop_mode() flush first.
  *
