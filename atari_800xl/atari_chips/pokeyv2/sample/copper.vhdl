@@ -5,7 +5,7 @@
 -- RAM on a common tick, so music, sound effects and I/O sequences cost the
 -- 6502 nothing per frame; with the copper++ instructions (an accumulator, 16
 -- registers per thread, tables and branches) it also runs note engines for
--- any chip from a few parameters per note. See copper_spec.md (v0.9).
+-- any chip from a few parameters per note. See copper_spec.md (v0.10).
 --
 -- Host registers (cpu_addr is the sample engine's ADDR, $D280 + 0..31; the
 -- copper's are 21..30 = $D295-$D29E, shown here as $D295 + 0..9):
@@ -17,8 +17,9 @@
 --                latch, bit 7 any thread stopped by an error
 --   1 CADDRL  W: start address low
 --   2 CADDRH  W: start address high
---   3 CSTART  W: thread number: start it at CADDR with base CBASE and the
---                CPARAMs written since the last CSTART   R: running mask
+--   3 CSTART  W: bits 2..0 thread number: start it at CADDR with base CBASE and the
+--                CPARAMs written since the last CSTART; bit 7 call: run the entry, then
+--                go on with the WAIT the thread was in   R: running mask
 --   4 CKILL   W: mask of threads to stop                  R: error mask
 --   5 CSIG    W: mask of signal flags to clear            R: signal flags
 --   6 CTICKL  W: tick period in scanlines (ms with MS set), low byte (taken on the CTICKH write)
@@ -37,6 +38,15 @@
 -- at a WAIT): it never cuts a running program short. It is served between two
 -- instructions of another thread, or between slices. The 6502 waits for CCTRL
 -- bit 6 to be 0 before writing CPARAM or CSTART for the next start.
+--
+-- A call (CSTART bit 7) doesn't replace the program of a thread that is waiting: the
+-- entry runs as one locked slice, with its own PC, base, ACC and C (the thread's R0-R15
+-- are shared), and its STOP drops them. The thread's context in RAM, wait included, is
+-- untouched: the call's start header goes to the unused bytes 8..14, and only the
+-- stack depth comes from the thread, so the entry's CALLs stack above it. A tick during the
+-- call is counted after it. A call to a stopped thread is an ordinary start; one to a
+-- waiting thread stays in the latch while run is 0. An entry that WAITs, stalls or
+-- FORKs its own thread takes the thread over, as an ordinary start does.
 --
 -- Instructions (first byte; operands follow):
 --   00rrrrrr v        MOVE r,v      register base+r <= v
@@ -73,7 +83,7 @@
 --   4 bits 3..0 stack depth, bit 4 count bit 8, bit 5 carry, bit 6 running,
 --     bit 7 error
 --   5 count bits 7..0 (instructions left at this level; 0 = unlimited)
---   6 ACC    7..15 unused    16..31 R0..R15
+--   6 ACC    8..14 a call's start header (laid out like 0..6)    7, 15 unused    16..31 R0..R15
 --   32 + 4 d: stack slot d = return address low, high, outer count (byte 3 unused)
 -- Only the running thread's context is in registers; the others live in RAM,
 -- and R0-R15 are always in RAM (one access each).
@@ -169,6 +179,7 @@ architecture vhdl of copper is
   signal st_t_reg, st_t_next     : unsigned(2 downto 0) := (others => '0');
   signal st_pc_reg, st_pc_next   : std_logic_vector(15 downto 0) := (others => '0');
   signal st_b_reg, st_b_next     : std_logic_vector(7 downto 0) := (others => '0');
+  signal st_c_reg, st_c_next     : std_logic := '0';                       -- a call
   signal st_n_reg, st_n_next     : unsigned(3 downto 0) := (others => '0');    -- its parameters
   signal pcnt_reg, pcnt_next     : unsigned(3 downto 0) := (others => '0');    -- CPARAMs written
   signal par_reg, par_next       : par_t := (others => (others => '0'));
@@ -198,6 +209,7 @@ architecture vhdl of copper is
   signal acc_reg, acc_next       : unsigned(7 downto 0) := (others => '0');
   signal c_reg, c_next           : std_logic := '0';
   signal lock_reg, lock_next     : std_logic := '0';
+  signal call_reg, call_next     : std_logic := '0';                           -- a call is being set up or runs
 
   -- the instruction
   signal op_reg, op_next         : std_logic_vector(7 downto 0) := (others => '0');
@@ -237,6 +249,7 @@ architecture vhdl of copper is
   signal is_store : boolean;                       -- STORE or STOREA
   signal ptr_inc  : unsigned(7 downto 0);          -- STORE: R14 + 1 (st_sw) or R15 + 1 (st_spw)
   signal st_rest  : boolean;                       -- the latched start's thread is at rest
+  signal st_call  : boolean;                       -- the latched start is a call, and its thread is running
   signal ca       : natural range 0 to 15;         -- host register 0..9, 15 = not the copper's
   signal frozen   : std_logic;                     -- run = 0 and no thread loaded
 
@@ -311,6 +324,7 @@ begin
         st_t_reg    <= (others => '0');
         st_pc_reg   <= (others => '0');
         st_b_reg    <= (others => '0');
+        st_c_reg    <= '0';
         st_n_reg    <= (others => '0');
         pcnt_reg    <= (others => '0');
         par_reg     <= (others => (others => '0'));
@@ -334,6 +348,7 @@ begin
         c_reg       <= '0';
         rack_reg    <= '0';
         lock_reg    <= '0';
+        call_reg    <= '0';
         op_reg      <= (others => '0');
         o1_reg      <= (others => '0');
         o2_reg      <= (others => '0');
@@ -354,6 +369,7 @@ begin
         st_t_reg    <= st_t_next;
         st_pc_reg   <= st_pc_next;
         st_b_reg    <= st_b_next;
+        st_c_reg    <= st_c_next;
         st_n_reg    <= st_n_next;
         pcnt_reg    <= pcnt_next;
         par_reg     <= par_next;
@@ -376,6 +392,7 @@ begin
         acc_reg     <= acc_next;
         c_reg       <= c_next;
         lock_reg    <= lock_next;
+        call_reg    <= call_next;
         op_reg      <= op_next;
         o1_reg      <= o1_next;
         o2_reg      <= o2_next;
@@ -415,12 +432,13 @@ begin
     outer    <= (others => '0') when rem_reg = 0 else resize(rem_reg - 1, 8);
     rn       <= o3_reg(3 downto 0) when op_reg(3) = '1' else o1_reg(3 downto 0);      -- DJNZ: n is the 3rd operand
     st_rest  <= running_reg(to_integer(st_t_reg)) = '0' or ready_reg(to_integer(st_t_reg)) = '0';
+    st_call  <= st_c_reg = '1' and running_reg(to_integer(st_t_reg)) = '1';
     with to_integer(idx_reg) select hdr_off <=
       "000" when 0, "001" when 1, "011" when 2, "100" when 3, "101" when 4, "110" when others;
 
     ------------------------------------------------------------------ sample RAM
     -- address: the PC, a table byte, or a context byte (thread, offset)
-    process (state_reg, pc_reg, idx_reg, tt_reg, cur_reg, hdr_off, depth_reg, running_reg, ready_reg,
+    process (state_reg, pc_reg, idx_reg, tt_reg, cur_reg, hdr_off, call_reg, depth_reg, running_reg, ready_reg,
              target, acc_reg, rn, tadr_reg)
       variable thr : std_logic_vector(2 downto 0);
       variable off : std_logic_vector(5 downto 0);
@@ -434,7 +452,7 @@ begin
       case state_reg is
         when st_fetch | st_opnd | st_tab => ram_req_i <= '1';
         when st_init            => ram_req_i <= '1'; ram_we <= '1';
-                                   thr := std_logic_vector(tt_reg); off := "000" & std_logic_vector(idx_reg);
+                                   thr := std_logic_vector(tt_reg); off := "00" & call_reg & std_logic_vector(idx_reg);
         when st_par             => ram_req_i <= '1'; ram_we <= '1';
                                    thr := std_logic_vector(tt_reg); off := "010" & std_logic_vector(idx_reg);
         when st_reg             => ram_req_i <= '1'; off := "01" & rn;
@@ -445,6 +463,7 @@ begin
                                    thr := std_logic_vector(tt_reg); off := "000010";
         when st_waitw           => ram_req_i <= '1'; ram_we <= '1'; off := "000010";
         when st_load            => ram_req_i <= '1';
+                                   if idx_reg /= 3 then off(3) := call_reg; end if;   -- a call: all but the depth
         when st_save            => ram_req_i <= '1'; ram_we <= '1';
         when st_push            => ram_req_i <= '1'; ram_we <= '1';
                                    off := '1' & std_logic_vector(d) & std_logic_vector(idx_reg(1 downto 0));
@@ -521,7 +540,8 @@ begin
 
     -- frozen: no thread is loaded (a host start being served is not one)
     frozen <= '1' when run_reg = '0' and (state_reg = st_idle or
-                                          ((state_reg = st_init or state_reg = st_par) and iret_reg = "00")) else '0';
+                                          ((state_reg = st_init or state_reg = st_par) and iret_reg = "00" and
+                                           call_reg = '0')) else '0';
 
     process (ca, run_reg, ms_reg, err_reg, running_reg, sig_reg, spend_reg, frozen)
     begin
@@ -553,9 +573,9 @@ begin
     process (state_reg, run_reg, ms_reg, caddr_reg, cbase_reg, tickl_reg, period_reg, spend_reg, st_t_reg,
              st_pc_reg, st_b_reg, st_n_reg, pcnt_reg, par_reg, div_reg, tpend_reg, running_reg,
              ready_reg, err_reg, sig_reg, cur_reg, pc_reg, base_reg, depth_reg, rem_reg, budget_reg,
-             endsl_reg, acc_reg, c_reg, lock_reg, op_reg, o1_reg, o2_reg, o3_reg, oi_reg, idx_reg,
+             endsl_reg, acc_reg, c_reg, lock_reg, call_reg, op_reg, o1_reg, o2_reg, o3_reg, oi_reg, idx_reg,
              tt_reg, wv_reg, iret_reg, nops, acc_ok_reg, brd_reg, target, refn, is_wr, is_store, ptr_inc, st_rest,
-             src_reg, restart, cpu_we, ca, cpu_di, sig_clear,
+             st_c_reg, st_call, src_reg, restart, cpu_we, ca, cpu_di, sig_clear,
              rack_reg, rdat_reg, bus_ack)
       variable period : unsigned(15 downto 0);
       variable pick   : integer;
@@ -568,11 +588,12 @@ begin
       -- one change to the thread masks per clock: thread mt, action ma
       variable mt     : unsigned(2 downto 0);
       variable ma     : natural range 0 to 4;     -- 0 none, 1 start, 2 stop, 3 error, 4 wait (not ready)
-      variable mrdy   : boolean;                  -- ... or set ready (the tick)
+      variable mrdy   : boolean;                  -- ... or set ready (the tick, or a call that stays)
+      variable callgo : boolean;                  -- a call is set up: load it
       variable oh     : std_logic_vector(7 downto 0);
       variable runv, rdyv : std_logic_vector(7 downto 0);
     begin
-      mt := cur_reg; ma := 0; mrdy := false;
+      mt := cur_reg; ma := 0; mrdy := false; callgo := false;
       state_next   <= state_reg;
       run_next     <= run_reg;
       ms_next      <= ms_reg;
@@ -584,6 +605,7 @@ begin
       st_t_next    <= st_t_reg;
       st_pc_next   <= st_pc_reg;
       st_b_next    <= st_b_reg;
+      st_c_next    <= st_c_reg;
       st_n_next    <= st_n_reg;
       pcnt_next    <= pcnt_reg;
       par_next     <= par_reg;
@@ -603,6 +625,7 @@ begin
       acc_next     <= acc_reg;
       c_next       <= c_reg;
       lock_next    <= lock_reg;
+      call_next    <= call_reg;
       op_next      <= op_reg;
       o1_next      <= o1_reg;
       o2_next      <= o2_reg;
@@ -636,9 +659,11 @@ begin
 
         when st_idle =>
           idx_next <= (others => '0');
-          if spend_reg = '1' and st_rest then                  -- a host start whose thread is at rest
+          call_next <= '0';
+          if spend_reg = '1' and st_rest and not (st_call and run_reg = '0') then  -- a host start whose thread is at rest
             tt_next <= st_t_reg; iret_next <= "00";
-            mt := st_t_reg; ma := 1;
+            if st_call then call_next <= '1';                   -- the thread stays as it is: waiting
+            else mt := st_t_reg; ma := 1; end if;
             state_next <= st_init;
           elsif run_reg = '1' then
             if tpend_reg = '1' then                             -- count the waits down
@@ -665,7 +690,7 @@ begin
               else
                 if iret_reg /= "01" then spend_next <= '0'; end if;
                 case iret_reg is
-                  when "00" => state_next <= st_idle;
+                  when "00" => state_next <= st_idle; callgo := call_reg = '1';
                   when "01" => state_next <= st_next;
                   when others => state_next <= st_after;
                 end case;
@@ -680,7 +705,8 @@ begin
             if resize(idx_reg, 4) + 1 = st_n_reg then
               idx_next <= (others => '0');
               spend_next <= '0';
-              if iret_reg = "00" then state_next <= st_idle; else state_next <= st_after; end if;
+              if iret_reg = "00" then state_next <= st_idle; callgo := call_reg = '1';
+              else state_next <= st_after; end if;
             else
               idx_next <= idx_reg + 1;
             end if;
@@ -712,7 +738,7 @@ begin
               when 1 => pc_next(15 downto 8) <= unsigned(rdat_reg);
               when 2 => base_next <= unsigned(rdat_reg);
               when 3 => depth_next <= unsigned(rdat_reg(3 downto 0)); rem_next(8) <= rdat_reg(4);
-                        c_next <= rdat_reg(5);
+                        c_next <= rdat_reg(5) and not call_reg;   -- (count bit 8 is 0 at any WAIT)
               when 4 => rem_next(7 downto 0) <= unsigned(rdat_reg);
               when others => acc_next <= unsigned(rdat_reg);
             end case;
@@ -784,13 +810,14 @@ begin
           elsif op_reg = x"CA" or op_reg = x"CB" or is_store then  -- WAITBIT, WAITCLR, STORE(A)
             state_next <= st_chk;
           elsif op_reg = x"FF" then                             -- STOP
-            ma := 2;
-            state_next <= st_save;
+            if call_reg = '1' then state_next <= st_idle;       -- a call's end: the thread waits on
+            else ma := 2; state_next <= st_save; end if;
           elsif op_reg(7 downto 3) = "11010" then               -- SIGNAL
             sig_next(u) <= '1';
           elsif op_reg(7 downto 3) = "11100" then               -- FORK
             if u = t then                                       -- onto itself: restart
               pc_next <= target; depth_next <= (others => '0'); rem_next <= (others => '0');
+              call_next <= '0'; mrdy := true;                   -- from a call: it takes the thread over
               state_next <= st_after;
             else                                                -- write its context, then count
               tt_next <= unsigned(op_reg(2 downto 0)); iret_next <= "01";
@@ -841,6 +868,7 @@ begin
             idx_next <= (others => '0');
             state_next <= st_sp;
           elsif op_reg = x"CB" then                             -- reads 0: WAITCLR stalls
+            mrdy := true;
             pc_next <= pc_reg - 3;
             state_next <= st_save;
           end if;
@@ -903,6 +931,7 @@ begin
           if op_reg(0) = '0' then stall := (brd_reg and o2_reg) /= x"00";
           else stall := (brd_reg and o2_reg) = x"00"; end if;
           if stall then
+            mrdy := true;                                       -- (from a call: it takes the thread over)
             pc_next <= pc_reg - 3;                              -- try again on the next turn
             state_next <= st_save;
           else
@@ -979,12 +1008,12 @@ begin
 
         when st_after =>                                        -- between instructions
           idx_next <= (others => '0');
-          if spend_reg = '1' and st_t_reg /= cur_reg and st_rest then   -- serve a host start first
+          if spend_reg = '1' and st_t_reg /= cur_reg and st_rest and not st_call then   -- serve a host start first
             tt_next <= st_t_reg; iret_next <= "10";
             mt := st_t_reg; ma := 1;
             state_next <= st_init;
           elsif endsl_reg = '1' or running_reg(t) = '0' or
-                ((budget_reg = 0 or run_reg = '0') and lock_reg = '0') then
+                ((budget_reg = 0 or run_reg = '0') and lock_reg = '0' and call_reg = '0') then
             state_next <= st_save;
           else
             if budget_reg /= 0 then budget_next <= budget_reg - 1; end if;
@@ -1002,6 +1031,13 @@ begin
           end if;
 
       end case;
+
+      if callgo then                                            -- a call is set up: run it now, whoever is ready
+        cur_next <= tt_reg;
+        budget_next <= BUDGET;
+        lock_next <= '0';
+        state_next <= st_load;
+      end if;
 
       ---------------------------------------------------------------- the masks
       oh := (others => '0');
@@ -1032,6 +1068,7 @@ begin
           when 3 =>
             spend_next <= '1';
             st_t_next <= unsigned(cpu_di(2 downto 0));
+            st_c_next <= cpu_di(7);
             st_pc_next <= caddr_reg;
             st_b_next <= cbase_reg;
             st_n_next <= pcnt_reg;
