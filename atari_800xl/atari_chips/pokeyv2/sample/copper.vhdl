@@ -75,6 +75,8 @@
 --   11111000 lo hi    LDT addr      ACC = RAM[addr + ACC]
 --   11111001 lo hi    JZ addr       (ACC = 0)   FA JNZ, FB JC, FC JNC
 --   11111101 lo hi n  DJNZ addr,Rn  Rn -= 1, jump if Rn /= 0
+--   11011000 lo hi n  LDT addr,Rn   ACC = RAM[addr + Rn] (ACC isn't used)
+--   11011001 lo hi n  JZ addr,Rn    ACC = Rn, jump if it is 0       DA JNZ addr,Rn
 --   11111110          LDA TICK      ACC = the tick counter (8 bits; +1 when a tick counts the waits)
 --   11111111          STOP
 --   others 11xxxxxx   reserved: the thread stops with its error flag set
@@ -298,6 +300,7 @@ architecture vhdl of copper is
           when x"C5" => return "11";                               -- REFL lo hi n
           when x"C6" | x"C7" | x"CA" | x"CB" => return "10";       -- JUMP, CALL, WAITBIT/CLR
           when x"CC" | x"CD" => return "01";                       -- STORE r, STOREA r
+          when x"D8" | x"D9" | x"DA" => return "11";               -- LDT, JZ, JNZ lo hi n
           when others =>
             if op(7 downto 3) = "11100" then return "10"; end if;  -- FORK lo hi
             return "00";
@@ -452,7 +455,7 @@ begin
                 resize(unsigned(o3_reg), 9) + 1         when op_reg = x"C5" else      -- REFL
                 resize(unsigned(op_reg(5 downto 0)), 9) + 1;                          -- REF
     outer    <= (others => '0') when rem_reg = 0 else resize(rem_reg - 1, 8);
-    rn       <= o3_reg(3 downto 0) when op_reg(3) = '1' else o1_reg(3 downto 0);   -- DJNZ: n is the 3rd operand
+    rn       <= o3_reg(3 downto 0) when op_reg(3) = '1' else o1_reg(3 downto 0);   -- DJNZ, LDT addr,Rn: n is the 3rd operand
     st_rest  <= running_reg(to_integer(st_t_reg)) = '0' or ready_reg(to_integer(st_t_reg)) = '0';
     st_call  <= st_c_reg = '1' and running_reg(to_integer(st_t_reg)) = '1';
     with to_integer(idx_reg) select hdr_off <=
@@ -861,6 +864,8 @@ begin
               if op_reg(2) = '0' then acc_next <= alu_x;
               else acc_next <= alu_s(8 downto 1); c_next <= alu_c; end if;
             end if;
+          elsif op_reg = x"D8" or op_reg = x"D9" or op_reg = x"DA" then  -- LDT, JZ, JNZ with Rn: read it first
+            state_next <= st_reg;
           elsif op_reg = x"FE" then                             -- LDA TICK
             acc_next <= tcnt_reg;
           elsif op_reg = x"F8" then                             -- LDT
@@ -958,10 +963,14 @@ begin
             state_next <= st_next;
           end if;
 
-        when st_reg =>                                          -- a register's value: ALU or DJNZ
+        when st_reg =>                                          -- a register's value: ALU, DJNZ, LDT addr,Rn
           if rack_reg = '1' then
             x := unsigned(rdat_reg);
-            if op_reg(3) = '1' then                             -- DJNZ
+            if op_reg(5 downto 3) = "011" then                  -- LDT, JZ, JNZ with Rn: ACC = Rn, then
+              acc_next <= alu_x;                                -- the instruction without it ($F8-$FA)
+              op_next(5) <= '1';
+              state_next <= st_exec;
+            elsif op_reg(3) = '1' then                          -- DJNZ
               wv_next <= std_logic_vector(x - 1);
               state_next <= st_regw;
             else
