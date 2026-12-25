@@ -198,7 +198,7 @@ Ten registers at the free end of the SAMPLE block:
 - **The start latch.** There is one latch. A start waits in it until its thread is at rest, meaning stopped or waiting at a `WAIT`. It never cuts a running slice short.
   - It is served between two instructions of another thread, or between slices.
   - The started thread gets wait 0, an empty stack, ACC = 0 and C = 0.
-  - While the latch is full (`CCTRL` bit 6), the 6502 must not write `CPARAM` or `CSTART`. Two starts to the same busy thread in one frame therefore make the 6502 wait; copper_pain_points.md item 1 proposes a mailbox.
+  - While the latch is full (`CCTRL` bit 6), the 6502 must not write `CPARAM` or `CSTART`. So a start to a busy thread can make the 6502 wait at its next one; in practice the players don't (copper_pain_points.md item 1).
 - **Run and freeze.** With run = 0, each thread stops at its next instruction outside a `LOCK`. `CCTRL` bit 5 reads 1 once run is 0 and no thread is loaded. At that point the 6502 may write the chips itself, without landing in the middle of a locked sequence. Setting run = 1 resumes every thread where it was.
 - **`STOPALL`** stops every thread, clears the error and signal flags, empties the start latch and resets the `CPARAM` count. Power-on does the same. Nothing in PokeyMAX sees an Atari reset, so software writes `STOPALL` before uploading or starting programs.
 
