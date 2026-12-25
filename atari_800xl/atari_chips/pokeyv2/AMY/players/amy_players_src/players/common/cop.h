@@ -8,12 +8,12 @@
  *   cop_on(v, inst, note, level, harmonics)   cop_off(v, inst)   cop_sel(v, inst)
  *
  * where inst is the voice's current instrument (the player keeps track of it, as the engine
- * did).  A start waits in the copper's start latch until the thread is at rest, so a start
- * to a voice that is still busy with its last one (an off straight after an on, say) would
- * make the 6502 wait until the copper has done the first.  So the last event is held back:
- * when the next one is for the same voice and instrument, the two go as one start of a
- * combined entry (select then on, on then off, two ons with the same harmonics, off then
- * on); otherwise the held one goes first.  cop_flush() sends the held event: call it
+ * did).  A start waits in the copper's start latch until the thread is at rest, and the next
+ * start waits for the latch.  In practice it is free by then: this driver takes longer between
+ * two starts than the copper takes for a note (copper_pain_points.md, item 1).  The last event
+ * is still held back, though it isn't needed to avoid a wait: when the next one is for the
+ * same voice and instrument, the two go as one start of a combined entry (select then on, on then
+ * off, two ons with the same harmonics, off then on); otherwise the held one goes first.  cop_flush() sends the held event: call it
  * before the player waits for the next frame (the held event then still goes in the same
  * 1 ms tick).  cop_stop() and cop_mode() flush first.
  *

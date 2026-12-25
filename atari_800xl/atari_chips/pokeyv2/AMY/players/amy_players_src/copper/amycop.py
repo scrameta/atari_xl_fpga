@@ -7,8 +7,8 @@ engine's own RAM image (the words a player used to upload to the engine), so a p
 its instrument data and the 6502 only changes how it sends events.
 
 One copper start per engine event, on the voice's thread (thread v = voice v), or one for two
-events on the same voice in a row (the combined entries, so the 6502 doesn't wait for the copper
-to finish the first before it can send the second):
+events on the same voice in a row (the combined entries; not needed to save the 6502 a wait, see
+item 1 of copper_pain_points.md):
   note on   params R0 note, R1 level, R2 harmonics (band limit)      entry ON(instrument)
   note off  no params                                                 entry OFF(instrument)
   select    no params                                                 entry SEL(instrument)
