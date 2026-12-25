@@ -4,7 +4,7 @@ What got in the way while moving the drum machine, the AMY Music Box and amyconv
 sets) from the AMY note engine to copper++ (spec v0.6), roughly in order of how much it hurt.
 Each has the workaround the players use now and a suggested fix. Items marked **resolved** are
 in the core now (spec v0.11), and are kept so that the numbering stays the same. The players
-use the exact tick (6a), but still work around 3 and 4, and don't use calls (2).
+use the exact tick (6a), calls (2) and the arithmetic (7), but still work around 3.
 
 Still open: 6 and the rest of 7 and 8. Item 1 turned out not to be a problem.
 
@@ -60,10 +60,10 @@ for no gain in today's players. It is in PR 12 (closed, not merged), branch
 
 ## 2. A start always replaces the program (resolved)
 
-amyconv's vibrato is a frequency jump, now a copper start on the voice, so it ends whatever
-that thread was waiting in: a retrigger loop or the release ceiling's decay loop. amyconv's
-instruments have no retriggers, and vibrato only goes to sounding voices, so nothing is lost
-today. Any instrument with a retrigger would break, though: a pitch effect would cancel its
+amyconv's vibrato is a frequency jump. As a copper start on the voice, it ended whatever that
+thread was waiting in: a retrigger loop or the release ceiling's decay loop. amyconv's
+instruments have no retriggers, and vibrato only goes to sounding voices, so nothing was lost.
+Any instrument with a retrigger would have broken, though: a pitch effect would cancel its
 retriggers.
 
 **Now:** `CSTART` bit 7 is a call (spec §6). The entry runs to its STOP, and the thread then goes on
@@ -72,10 +72,10 @@ context stays where it is in sample RAM: nothing is pushed. The other idea here,
 thread register (`CPOKE t, r, v`), couldn't write a pitch in the middle of a wait: the program would
 have had to look for it.
 
-The players still send vibrato as an ordinary start, as none of their instruments needs more. Setting
-bit 7 alone isn't enough for one that retriggers: the vib entry takes its frequency in R0 and R1,
-where the note's program keeps its note and level, and the retriggers use the level. That program
-would first have to keep its level in another register.
+amyconv sends its vibrato as a call now. The vib entry takes its frequency in R0 and R1, where the
+note's program keeps its note and level, so that program moves the level to another register while it
+waits for a retrigger. `test_vib.py` checks it; no tune has both yet, so every tune's AMY writes are
+the same as before.
 
 ## 3. The 6502 can't safely write the chip while the copper runs (resolved)
 
@@ -141,12 +141,13 @@ The program had no way to do these directly:
 **Now:** spec v0.11 has `LDT`, `JZ` and `JNZ` with a register, `INC` and `RSUB` (§3.2).
 The copper is no larger, because the arithmetic now shares one adder (§10).
 
-The players don't use them yet. On a trial version of `amycop.py`, with every tune of the four
-amyconv sets, the drum machine and the Music Box (78.6 million instructions, 8 harmonics):
+The players use them now (all but `LDA TICK`, item 5). Measured on a trial version of `amycop.py`, with
+every tune of the four amyconv sets, the drum machine and the Music Box (78.6 million instructions, 8
+harmonics); the shipped one is 1,201 bytes, 8 of them to keep the level during a vibrato call:
 
 | Trial program | Instructions executed | RAM accesses | Code bytes |
 |---|---|---|---|
-| as shipped | 100 % | 100 % | 1,299 |
+| before | 100 % | 100 % | 1,299 |
 | with all of them | 70.2 % | 78.4 % | 1,193 |
 
 Every AMY write is the same, in the same tick. Each one's share, measured

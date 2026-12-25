@@ -44,8 +44,11 @@ class TimedCopper:
         m = self.m; before = m.ramacc
         if self.cur is None:
             if m.queue:
-                q = len(m.queue); m.serve()
-                if len(m.queue) < q: self.ram(before, 1); return True
+                q = len(m.queue); w = len(m.writes); i = m.instr; m.serve()
+                if len(m.queue) < q:                      # a call to a waiting thread has run, too
+                    self.ram(before, 1 + 3 * (m.instr - i))
+                    for _, reg, _ in m.writes[w:]: self.amy(reg)
+                    return True
             if self.now >= self.next_tick:
                 m.tick += 1; self.next_tick += 1000.0; m.do_tick(); self.now += 8 * 4 / CLK
                 return True
@@ -110,8 +113,7 @@ class Rig:
             if v & 2: m.kill(255); m.queue.clear(); self.params = []
         elif a == 0x98:
             assert not m.queue, 'start while the latch is full'
-            assert not v & 0x80, 'a call: not timed here'
-            m.post(v & 7, self.reg[0x96] | self.reg[0x97] << 8, self.reg[0x9D], self.params[:8])
+            m.post(v & 7, self.reg[0x96] | self.reg[0x97] << 8, self.reg[0x9D], self.params[:8], bool(v & 0x80))
             self.params = []; self.starts += 1
         elif a == 0x9E:
             assert not m.queue, 'parameter while the latch is full'
