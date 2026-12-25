@@ -28,7 +28,7 @@ CBASE is $C0 (AMY) for every start.
 
 Layout in sample RAM: STUBS ($E000, four pages), tables, then the code (the copper's context
 area is at $0000-$01FF). 1 tick = 1 ms
-(CTICK = 16 scanlines; retriggers and the release ceiling's decay count 8-tick steps)."""
+(CTICK = 1 with CCTRL bit 3, MS; retriggers and the release ceiling's decay count 8-tick steps)."""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from copper import Asm

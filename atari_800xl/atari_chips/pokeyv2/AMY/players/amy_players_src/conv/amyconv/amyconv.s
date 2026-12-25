@@ -26,12 +26,13 @@
         .export start, nexttune
 
 AMY     = $D2C0                 ; +0 command/status, 1-3 A/B/C, 4-6 wrapper, 7 Rev C unlock
-CCTRL   = $D295                 ; the copper: bit 0 run, bit 1 stop all; read bit 6: a start waits
+CCTRL   = $D295                 ; the copper: bit 0 run, bit 1 stop all, bit 3 tick in ms; read bit 6: a start waits
 CADDRL  = $D296
 CADDRH  = $D297
 CSTART  = $D298
 CTICKL  = $D29B
 CTICKH  = $D29C
+CSTOP   = $0B                   ; CCTRL: run, stop all, and CTICK in ms (set in every CCTRL write)
 CBASE   = $D29D
 CPARAM  = $D29E
 
@@ -488,7 +489,7 @@ start_tune:
         sta tune
         ldy #$FF                ; no held event (the threads stop here)
         sty hv
-        lda #3                  ; the copper's threads stop: the 6502 writes the chip here
+        lda #CSTOP              ; the copper's threads stop: the 6502 writes the chip here
         sta CCTRL
 :       bit AMY                 ; the chip idle?
         bmi :-
@@ -549,7 +550,7 @@ chip_init:
         jsr cop_detect
         lda copok
         beq :+
-        lda #3                  ; the copper's threads stop first (they may be playing still)
+        lda #CSTOP              ; the copper's threads stop first (they may be playing still)
         sta CCTRL
 :       lda #0
         jsr wr0                 ; reset the chip, drop the queue
@@ -620,9 +621,9 @@ chip_init:
 cop_init:
         lda copok
         beq @done
-        lda #3
+        lda #CSTOP
         sta CCTRL               ; stop every thread, keep running
-        lda #16                 ; 16 scanlines: 1 ms
+        lda #1                  ; 1 ms
         sta CTICKL
         lda #0
         sta CTICKH
@@ -683,7 +684,7 @@ cop_page:
 ; reset the coefficients) or lock (which clears them, and puts the original noise voice types
 ; back); the copper's entries for the mode
 ext_mode:
-        lda #3
+        lda #CSTOP
         sta CCTRL
 :       bit AMY
         bmi :-

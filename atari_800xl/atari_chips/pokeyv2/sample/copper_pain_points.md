@@ -2,7 +2,11 @@
 
 What got in the way while moving the drum machine, the AMY Music Box and amyconv (all four
 sets) from the AMY note engine to copper++ (spec v0.6), roughly in order of how much it hurt.
-Each has the workaround the players use now and a suggested fix.
+Each has the workaround the players use now and a suggested fix. Items marked **resolved** are
+in the core now (spec v0.9), and are kept so that the numbering stays the same. The players
+use the exact tick (6a), but still work around 3 and 4.
+
+Still open: 1, 2, 5, 6, 7 and the rest of 8.
 
 How it went overall: one generic copper program (`amycop.py`, 1.2 KB of code, the same for
 every player; only its tables come from the instruments) replaces the engine. In the models,
@@ -53,31 +57,23 @@ thread is". The thread pushes its PC and remaining wait, runs the entry to RET, 
 waiting. That gives message handling without losing state. A cheaper partial fix is a host
 write to one thread register (`CPOKE t, r, v`), for parameters that only change a running loop.
 
-## 3. The 6502 can't safely write the chip while the copper runs
+## 3. The 6502 can't safely write the chip while the copper runs (resolved)
 
-For the Rev C unlock, EXT_RESET, voice types, a chip reset or amyconv's tune cut, the players
-stop every thread with STOPALL first. That loses their loops, though the players re-select
-every voice straight afterwards anyway.
+Freezing (CCTRL run = 0) could stop a thread inside a locked command, so the players stop every
+thread with STOPALL before they write the chip themselves, and lose the threads' loops.
 
-Freezing instead (CCTRL run = 0) isn't safe. A frozen thread can stop inside a locked command:
-the 6502's A/B/C writes then land between the copper's A and its command write, and when the
-thread resumes it sends a command with the 6502's operands.
+**Now:** a freeze takes effect only outside a LOCK, and CCTRL bit 5 reads 1 once every thread is
+at a clean point. The 6502 sets run = 0, waits for the bit, writes the chip, and sets run = 1
+again, without losing any thread.
 
-**Fix:** let run = 0 take effect only outside a LOCK, and add a CCTRL status bit saying every
-thread is frozen at a clean point. The 6502 sets run = 0, waits for the bit, writes the chip,
-and sets run = 1 again, without losing any thread.
+## 4. No flow control from AMY (resolved)
 
-## 4. No flow control from AMY
+AMY's write FIFO is 4 deep and drops a write when it's full, so the copper programs wait for AMY
+to be idle (`WAITBIT $C0, $80`) before every command.
 
-AMY's write FIFO is 4 deep and silently drops a write when it's full. A WAITBIT inside a LOCK
-ends the lock. So before each command the copper waits for AMY to be fully idle
-(`WAITBIT $C0, $80`), then writes the whole command locked. That costs a stalled slice, and a
-context save and load, for nearly every command, and commands never queue up in the FIFO.
-
-**Fix:** backpressure on the register bus. The handshake already allows it: the arbiter or
-the device holds `bus_ack` while AMY's FIFO is full, so a MOVE just stalls. The copper program
-then needs no WAITBITs at all, and a 6502-style poll can't drop writes either. Allowing WAITBIT
-to stall inside a lock without ending it would also do, but it holds the other threads off.
+**Now:** the register bus holds the copper's write until AMY's FIFO has room. Its writes are never
+dropped, and its programs need no WAITBITs for AMY. The 6502 still has to poll before its own
+writes.
 
 ## 5. No clock a program can read
 
@@ -102,18 +98,16 @@ voice 3, seven harmonics with an attack slope instead of a jump. The audio diffe
 37 RMS against a signal of about 2,660 RMS, roughly −37 dB. Arguably the copper is the more
 accurate of the two. Matching the engine exactly needs item 5.
 
-## 6a. The tick isn't 1 ms
+## 6a. The tick isn't 1 ms (resolved)
 
-The players use CTICK = 16 scanlines for a "1 ms" tick. In PAL that's 1.0285 ms, and in NTSC
-1.0191 ms (PHI2/114 is 15,556 or 15,700 lines/s). So retriggers and the release ceiling's 8 ms
-steps run 2.9 % (PAL) or 1.9 % (NTSC) slow. The engine counted them on the AMY's own clock,
-which is also the clock its envelope slopes run on. The models treat a tick as exactly 1 ms,
-so the bit-identical results above assume an exact tick.
+The players used CTICK = 16 scanlines for a "1 ms" tick, which is 1.0285 ms in PAL and 1.0191 ms in
+NTSC. So retriggers and the release ceiling's 8 ms steps ran 2.9 % (PAL) or 1.9 % (NTSC) slow.
 
-**Fix:** a second tick source, a 1 kHz enable from AMY's chip clock, selected by a CCTRL bit,
-with CTICK then counting in ms. amy1_top's ce is 4.096 MHz at an 8.192 MHz AMY, so it's
-ce / 4096: a 12-bit counter, about 15 LEs with the mux. That gives exactly 1 ms in PAL and NTSC,
-locked to the envelopes the ceiling model shadows. Frame-locked music keeps using scanlines.
+**Now:** with CCTRL bit 3 (MS) set, CTICK counts exact milliseconds instead of scanlines. They are
+divided from the 57.344 MHz core clock, which AMY's chip clock also comes from, so a tick is always
+4,096 AMY clocks and keeps step with the envelopes the ceiling model shadows. It works without AMY
+in the build too. Scanlines stay the default, for frame-locked music. The players now write
+CTICK = 1 and set bit 3 in every CCTRL write, so they need a core with spec v0.9.
 
 ## 7. Arithmetic gaps
 
@@ -138,9 +132,8 @@ Each of these cost code or registers in the generic program:
 
 ## 8. Smaller things
 
-- **Detection:** the loader segment detects a PokeyMAX through the config window ($D21C reads
-  $01), and the players detect the copper by reading CCTRL's run bit back.
-  `CAPABILITY2`/`RESTRICT2` (spec §6) would make both clean, and should come with the core.
+- **Detection (resolved):** `CAPABILITY2` bit 1 says there is a copper, and `RESTRICT2` can hide
+  it (spec §6). The players still detect it by reading CCTRL's run bit back.
 - **Writes per event:** a note on is 5 writes plus a latch poll, against the engine's 4.
 - **6502 cycles:** about the same. Draconus's worst frame is 2,373 cycles (2,213 with the
   engine) and the MOD's is 2,785 (2,571), not counting the waits in item 1.
