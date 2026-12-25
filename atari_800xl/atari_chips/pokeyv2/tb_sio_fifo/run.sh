@@ -1,6 +1,6 @@
 #!/bin/bash
 # GHDL (4.x) tests for the SIO receive FIFO, the copper's STORE, its tick and CKILL. Run from pokeyv2/.
-set -e
+set -eo pipefail
 W=${W:-/tmp/tb_sio_fifo}
 mkdir -p $W
 A="ghdl -a --std=08 -frelaxed --workdir=$W"
