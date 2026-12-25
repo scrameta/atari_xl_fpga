@@ -239,6 +239,7 @@ module altera_onchip_flash_avmm_data_controller (
     reg is_sector3_writable_reg;
     reg is_sector4_writable_reg;
     reg is_sector5_writable_reg;
+    reg is_sector_erase_reg;
 
     wire reset_n_w;
     wire is_addr_within_valid_range;
@@ -285,11 +286,22 @@ module altera_onchip_flash_avmm_data_controller (
                 (valid_csr_erase && valid_csr_sector_erase_addr) ? is_sector_writable : is_addr_writable;
             assign csr_write_protection_mode = csr_control[27:23];
             assign is_valid_write_burst_count = (avmm_burstcount == 1);
+            // PokeyMAX change to the generated IP, for timing at 116MHz: the select is registered,
+            // so that only half a clock of mux is left. flash_sector_addr and flash_page_addr
+            // are a clock behind csr_control too, and arclk comes later still.
+            always @ (posedge clock) begin
+                if (~reset_n_w) begin
+                    is_sector_erase_reg <= 1'b0;
+                end
+                else begin
+                    is_sector_erase_reg <= valid_csr_erase && valid_csr_sector_erase_addr;
+                end
+            end
             always @ (negedge clock) begin
                 if (~reset_n_w) begin
                     flash_addr_wire_neg_reg <= 0;
                 end
-                else if (valid_csr_erase && valid_csr_sector_erase_addr) begin
+                else if (is_sector_erase_reg) begin
                     flash_addr_wire_neg_reg <=  { flash_sector_addr, 1'b0, {(19){1'b1}}};
                 end
                 else begin
@@ -426,6 +438,7 @@ module altera_onchip_flash_avmm_data_controller (
         is_sector3_writable_reg = 0;
         is_sector4_writable_reg = 0;
         is_sector5_writable_reg = 0;
+        is_sector_erase_reg = 0;
     end
     
     // -------------------------------------------------------------------
@@ -1236,6 +1249,7 @@ module altera_onchip_flash_avmm_data_controller (
                 .SECTOR5_START_ADDR(SECTOR5_START_ADDR),
                 .SECTOR5_END_ADDR(SECTOR5_END_ADDR)
             ) access_address_write_protection_checker (
+                .clock(clock),
                 .address(cur_a_addr),
                 .is_sector1_writable(is_sector1_writable_reg),
                 .is_sector2_writable(is_sector2_writable_reg),
