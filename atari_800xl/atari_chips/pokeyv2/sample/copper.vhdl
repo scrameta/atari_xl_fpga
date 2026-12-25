@@ -64,6 +64,7 @@
 --   1100110a r        STORE r (a=0) / STOREA r (a=1): RAM[R15:R14] <= register base+r,
 --                     R15:R14 += 1; STOREA also ACC = ACC + value + C, C = carry out.
 --                     A pointer in the context area stops the thread with its error flag.
+--   11001110 n        INC Rn        Rn += 1 (ACC and C stay)
 --   11010sss          SIGNAL s
 --   11100ttt lo hi    FORK t,addr   (with this thread's base)
 --   11101ttt          KILL t
@@ -300,6 +301,7 @@ architecture vhdl of copper is
           when x"C5" => return "11";                               -- REFL lo hi n
           when x"C6" | x"C7" | x"CA" | x"CB" => return "10";       -- JUMP, CALL, WAITBIT/CLR
           when x"CC" | x"CD" => return "01";                       -- STORE r, STOREA r
+          when x"CE" => return "01";                               -- INC Rn
           when x"D8" | x"D9" | x"DA" => return "11";               -- LDT, JZ, JNZ lo hi n
           when others =>
             if op(7 downto 3) = "11100" then return "10"; end if;  -- FORK lo hi
@@ -455,7 +457,7 @@ begin
                 resize(unsigned(o3_reg), 9) + 1         when op_reg = x"C5" else      -- REFL
                 resize(unsigned(op_reg(5 downto 0)), 9) + 1;                          -- REF
     outer    <= (others => '0') when rem_reg = 0 else resize(rem_reg - 1, 8);
-    rn       <= o3_reg(3 downto 0) when op_reg(3) = '1' else o1_reg(3 downto 0);   -- DJNZ, LDT addr,Rn: n is the 3rd operand
+    rn       <= o3_reg(3 downto 0) when op_reg(4 downto 3) = "11" else o1_reg(3 downto 0);   -- DJNZ, LDT addr,Rn: n is the 3rd operand
     st_rest  <= running_reg(to_integer(st_t_reg)) = '0' or ready_reg(to_integer(st_t_reg)) = '0';
     st_call  <= st_c_reg = '1' and running_reg(to_integer(st_t_reg)) = '1';
     with to_integer(idx_reg) select hdr_off <=
@@ -610,6 +612,7 @@ begin
       variable stall  : boolean;
       variable take   : boolean;
       variable x      : unsigned(7 downto 0);
+      variable d      : unsigned(7 downto 0);
       -- one change to the thread masks per clock: thread mt, action ma
       variable mt     : unsigned(2 downto 0);
       variable ma     : natural range 0 to 4;     -- 0 none, 1 start, 2 stop, 3 error, 4 wait (not ready)
@@ -866,6 +869,8 @@ begin
             end if;
           elsif op_reg = x"D8" or op_reg = x"D9" or op_reg = x"DA" then  -- LDT, JZ, JNZ with Rn: read it first
             state_next <= st_reg;
+          elsif op_reg = x"CE" then                             -- INC
+            state_next <= st_reg;
           elsif op_reg = x"FE" then                             -- LDA TICK
             acc_next <= tcnt_reg;
           elsif op_reg = x"F8" then                             -- LDT
@@ -970,8 +975,9 @@ begin
               acc_next <= alu_x;                                -- the instruction without it ($F8-$FA)
               op_next(5) <= '1';
               state_next <= st_exec;
-            elsif op_reg(3) = '1' then                          -- DJNZ
-              wv_next <= std_logic_vector(x - 1);
+            elsif op_reg(3) = '1' then                          -- DJNZ, INC
+              d := (others => not op_reg(1)); d(0) := '1';      -- - 1, + 1
+              wv_next <= std_logic_vector(x + d);
               state_next <= st_regw;
             else
               if op_reg(2) = '0' then acc_next <= alu_x;
@@ -980,9 +986,9 @@ begin
             end if;
           end if;
 
-        when st_regw =>                                         -- STA, DJNZ: write the register
+        when st_regw =>                                         -- STA, DJNZ, INC: write the register
           if rack_reg = '1' then
-            if op_reg(3) = '1' and wv_reg /= x"00" then pc_next <= target; end if;
+            if op_reg(4 downto 3) = "11" and wv_reg /= x"00" then pc_next <= target; end if;
             state_next <= st_next;
           end if;
 
