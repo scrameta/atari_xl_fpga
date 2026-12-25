@@ -137,9 +137,8 @@ The program had no way to do these directly:
 - **Look up by a register:** every `LDT` had an `LDA Rn` in front of it.
 - **Subtract from a register:** the value went to a temporary register first.
 - **Count up:** `LDA`, `ADD #1`, `STA`, twice per harmonic.
-- **Carry between bytes:** the 16-bit pitch-offset sum took branches.
 
-**Now:** spec v0.11 has `LDT`, `JZ` and `JNZ` with a register, `INC`, `RSUB`, `ADC` and `SBC` (§3.2).
+**Now:** spec v0.11 has `LDT`, `JZ` and `JNZ` with a register, `INC` and `RSUB` (§3.2).
 The copper is no larger, because the arithmetic now shares one adder (§10).
 
 The players don't use them yet. On a trial version of `amycop.py`, with every tune of the four
@@ -148,7 +147,7 @@ amyconv sets, the drum machine and the Music Box (78.6 million instructions, 8 h
 | Trial program | Instructions executed | RAM accesses | Code bytes |
 |---|---|---|---|
 | as shipped | 100 % | 100 % | 1,299 |
-| with all of them | 70.2 % | 78.4 % | 1,179 |
+| with all of them | 70.2 % | 78.4 % | 1,193 |
 
 Every AMY write is the same, in the same tick. Each one's share, measured
 by itself on top of the rewriting, on the first 14 s of each tune:
@@ -159,12 +158,11 @@ by itself on top of the rewriting, on the first 14 s of each tune:
 | `LDT`, `JZ`, `JNZ` with a register | -8.8 % | -3.5 % | -50 |
 | `INC` (with a `DJNZ` counter) | -11.3 % | -8.3 % | -8 |
 | `RSUB` | -7.2 % | -7.5 % | -36 |
-| `ADC` | 0.0 % | 0.0 % | -14 |
-
-`SBC` has no use in the players; it came with `ADC`.
 
 **Still open,** and not worth their logic for the players:
 
+- **No add or subtract with carry:** the 16-bit pitch-offset sum takes branches. `ADC` and `SBC` were
+  tried, and would save 14 bytes and no time. They are in commit 0344e4d, before they were taken out.
 - **No shifts:** the voice's harmonic base (8v or 16v) has to come in as a start parameter.
 - **`LDT` indexes only 256 bytes:** tables per instrument and harmonic must fit in 256 entries
   (12 × 16 = 192 just fits), and the 13 per-instrument fields are packed into the unused slots

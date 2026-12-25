@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""test_alu.py - the copper model's arithmetic: ADD, SUB, ADC, SBC, RSUB, INC, and LDT, JZ and JNZ with
+"""test_alu.py - the copper model's arithmetic: ADD, SUB, RSUB, INC, and LDT, JZ and JNZ with
 a register, with every pair of operands. tb_sio_fifo/tb_copper_alu.vhd tests the same in the VHDL."""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from copper import Model, Asm
 
-OPS = {'addr': lambda a, b, c: a + b, 'subr': lambda a, b, c: a - b, 'adcr': lambda a, b, c: a + b + c,
-       'sbcr': lambda a, b, c: a - b - c, 'rsubr': lambda a, b, c: b - a}
+OPS = {'addr': lambda a, b: a + b, 'subr': lambda a, b: a - b, 'rsubr': lambda a, b: b - a}
 
 
 def step(build, acc=0, c=False, r=(), ram=None):
@@ -25,7 +24,7 @@ def test_alu():
             for b in range(0, 256, 1 if a % 16 in (0, 15) else 17):
                 for c in (False, True):
                     th, _ = step(lambda s: getattr(s, name)(3), a, c, (0, 0, 0, b), ram)
-                    v = f(a, b, c)
+                    v = f(a, b)
                     assert (th.acc, th.c, th.r[3]) == (v & 255, not 0 <= v <= 255, b), (name, a, b, c)
 
 

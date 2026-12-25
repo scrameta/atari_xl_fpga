@@ -27,8 +27,6 @@ copper++ (per thread: ACC, carry C, R0-R15 in the context area; Z means ACC = 0)
   D9 lo hi n JZ addr,Rn  ACC = Rn; jump if it is 0     DA JNZ addr,Rn
   CE n      INC Rn       Rn += 1 (ACC and C stay)
   CF n      RSUB Rn      ACC = Rn - ACC, C = borrow (Rn was < ACC)
-  C9 n      ADC Rn       ACC += Rn + C, C = carry out
-  C3 n      SBC Rn       ACC -= Rn + C, C = borrow
   FE        LDA TICK      ACC = the tick counter, 8 bits
   CC r      STORE r       RAM[R15:R14] = register base+r (0 if the copper may not read it), then
                           R15:R14 += 1; a pointer in $0000-$01FF stops the thread: error
@@ -55,7 +53,7 @@ def nops(op):
     if op >> 6 == 0: return 1
     if op >> 6 == 1: return 0
     if op >> 6 == 2: return 2
-    if op in (0xC0, 0xC3, 0xC4, 0xC9, 0xCC, 0xCD, 0xCE, 0xCF): return 1
+    if op in (0xC0, 0xC4, 0xCC, 0xCD, 0xCE, 0xCF): return 1
     if op == 0xC5: return 3
     if op in (0xC6, 0xC7, 0xCA, 0xCB): return 2
     if op >> 3 == 0b11100: return 2
@@ -184,7 +182,7 @@ class Model:
         ipc = th.pc
         op = self.fetch(th)
         o = [self.fetch(th) for _ in range(nops(op))]
-        if 0xF0 <= op <= 0xFE or 0xD8 <= op <= 0xDA or op in (0xC1, 0xC2, 0xC3, 0xC9, 0xCC, 0xCD, 0xCE, 0xCF): self.ppops += 1
+        if 0xF0 <= op <= 0xFE or 0xD8 <= op <= 0xDA or op in (0xC1, 0xC2, 0xCC, 0xCD, 0xCE, 0xCF): self.ppops += 1
         top = op >> 6
         if top == 0:                                    # MOVE
             self.write((th.base + (op & 63)) & 255, o[0]); self.count(th)
@@ -253,10 +251,9 @@ class Model:
             self.kill(1 << u)
             if u == t: return 'save'
             self.count(th)
-        elif op in (0xC3, 0xC9, 0xCF):                  # SBC, ADC, RSUB
+        elif op == 0xCF:                                # RSUB
             v = th.r[o[0] & 15]; self.ramacc += 1
-            s = {0xC9: th.acc + v + th.c, 0xC3: th.acc - v - th.c, 0xCF: v - th.acc}[op]
-            th.c = not 0 <= s <= 255; th.acc = s & 255
+            th.c = v < th.acc; th.acc = (v - th.acc) & 255
             self.count(th)
         elif op == 0xCE:                                # INC
             k = o[0] & 15; th.r[k] = (th.r[k] + 1) & 255; self.ramacc += 2; self.count(th)
@@ -415,8 +412,6 @@ class Asm:
     def addr(self, n): self.b += [0xF5, n]
     def sub(self, v): self.b += [0xF6, v & 255]
     def subr(self, n): self.b += [0xF7, n]
-    def adcr(self, n): self.b += [0xC9, n]
-    def sbcr(self, n): self.b += [0xC3, n]
     def rsubr(self, n): self.b += [0xCF, n]
     def inc(self, n): self.b += [0xCE, n]
     def ldt(self, x, n=None): self._opt(0xF8, x, n)
