@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""copper.py - behavioural model of the PokeyMAX copper (copper_spec.md v0.10), and a small
+"""copper.py - behavioural model of the PokeyMAX copper (copper_spec.md v0.11), and a small
 assembler. The model follows copper.vhd's scheduling (round robin, 16-instruction
 slices, tail calls, starts served between instructions), so the two give the same register
 writes in the same order.
@@ -23,6 +23,10 @@ copper++ (per thread: ACC, carry C, R0-R15 in the context area; Z means ACC = 0)
   F8 lo hi  LDT addr      ACC = RAM[addr + ACC]
   F9 lo hi  JZ addr       (ACC = 0)    FA JNZ    FB JC    FC JNC
   FD lo hi n DJNZ addr,Rn Rn -= 1; jump if Rn != 0
+  D8 lo hi n LDT addr,Rn ACC = RAM[addr + Rn]
+  D9 lo hi n JZ addr,Rn  ACC = Rn; jump if it is 0     DA JNZ addr,Rn
+  CE n      INC Rn       Rn += 1 (ACC and C stay)
+  CF n      RSUB Rn      ACC = Rn - ACC, C = borrow (Rn was < ACC)
   FE        LDA TICK      ACC = the tick counter, 8 bits
   CC r      STORE r       RAM[R15:R14] = register base+r (0 if the copper may not read it), then
                           R15:R14 += 1; a pointer in $0000-$01FF stops the thread: error
@@ -49,10 +53,11 @@ def nops(op):
     if op >> 6 == 0: return 1
     if op >> 6 == 1: return 0
     if op >> 6 == 2: return 2
-    if op in (0xC0, 0xC4, 0xCC, 0xCD): return 1
+    if op in (0xC0, 0xC4, 0xCC, 0xCD, 0xCE, 0xCF): return 1
     if op == 0xC5: return 3
     if op in (0xC6, 0xC7, 0xCA, 0xCB): return 2
     if op >> 3 == 0b11100: return 2
+    if op in (0xD8, 0xD9, 0xDA): return 3
     if 0xF0 <= op <= 0xF7: return 1
     if 0xF8 <= op <= 0xFC: return 2
     if op == 0xFD: return 3
@@ -177,7 +182,7 @@ class Model:
         ipc = th.pc
         op = self.fetch(th)
         o = [self.fetch(th) for _ in range(nops(op))]
-        if 0xF0 <= op <= 0xFE or op in (0xC1, 0xC2, 0xCC, 0xCD): self.ppops += 1
+        if 0xF0 <= op <= 0xFE or 0xD8 <= op <= 0xDA or op in (0xC1, 0xC2, 0xCC, 0xCD, 0xCE, 0xCF): self.ppops += 1
         top = op >> 6
         if top == 0:                                    # MOVE
             self.write((th.base + (op & 63)) & 255, o[0]); self.count(th)
@@ -245,6 +250,18 @@ class Model:
             u = op & 7
             self.kill(1 << u)
             if u == t: return 'save'
+            self.count(th)
+        elif op == 0xCF:                                # RSUB
+            v = th.r[o[0] & 15]; self.ramacc += 1
+            th.c = v < th.acc; th.acc = (v - th.acc) & 255
+            self.count(th)
+        elif op == 0xCE:                                # INC
+            k = o[0] & 15; th.r[k] = (th.r[k] + 1) & 255; self.ramacc += 2; self.count(th)
+        elif op in (0xD8, 0xD9, 0xDA):                  # LDT, JZ, JNZ with Rn
+            th.acc = th.r[o[2] & 15]; self.ramacc += 1
+            a = o[0] | o[1] << 8
+            if op == 0xD8: th.acc = self.ram[(a + th.acc) & 0xFFFF]; self.ramacc += 1
+            elif (th.acc == 0) == (op == 0xD9): th.pc = a
             self.count(th)
         elif op == 0xF0:                                # MOVA
             self.write((th.base + o[0]) & 255, th.acc); self.count(th)
@@ -395,9 +412,15 @@ class Asm:
     def addr(self, n): self.b += [0xF5, n]
     def sub(self, v): self.b += [0xF6, v & 255]
     def subr(self, n): self.b += [0xF7, n]
-    def ldt(self, x): self.b += [0xF8] + self._addr(x)
-    def jz(self, x): self.b += [0xF9] + self._addr(x)
-    def jnz(self, x): self.b += [0xFA] + self._addr(x)
+    def rsubr(self, n): self.b += [0xCF, n]
+    def inc(self, n): self.b += [0xCE, n]
+    def ldt(self, x, n=None): self._opt(0xF8, x, n)
+    def jz(self, x, n=None): self._opt(0xF9, x, n)
+    def jnz(self, x, n=None): self._opt(0xFA, x, n)
+    def _opt(self, op, x, n):
+        """LDT, JZ, JNZ: on ACC, or with n on Rn (which goes to ACC)"""
+        if n is None: self.b += [op] + self._addr(x)
+        else: self.b += [op & 0xDF] + self._addr(x) + [n]
     def jc(self, x): self.b += [0xFB] + self._addr(x)
     def jnc(self, x): self.b += [0xFC] + self._addr(x)
     def djnz(self, x, n): self.b += [0xFD] + self._addr(x) + [n]

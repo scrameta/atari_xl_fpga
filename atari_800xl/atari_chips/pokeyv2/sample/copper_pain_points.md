@@ -3,10 +3,10 @@
 What got in the way while moving the drum machine, the AMY Music Box and amyconv (all four
 sets) from the AMY note engine to copper++ (spec v0.6), roughly in order of how much it hurt.
 Each has the workaround the players use now and a suggested fix. Items marked **resolved** are
-in the core now (spec v0.10), and are kept so that the numbering stays the same. The players
+in the core now (spec v0.11), and are kept so that the numbering stays the same. The players
 use the exact tick (6a), but still work around 3 and 4, and don't use calls (2).
 
-Still open: 6, 7 and the rest of 8. Item 1 turned out not to be a problem.
+Still open: 6 and the rest of 7 and 8. Item 1 turned out not to be a problem.
 
 How it went overall: one generic copper program (`amycop.py`, 1.2 KB of code, the same for
 every player; only its tables come from the instruments) replaces the engine. In the models,
@@ -130,12 +130,39 @@ divided from the 57.344 MHz core clock, which AMY's chip clock also comes from, 
 in the build too. Scanlines stay the default, for frame-locked music. The players now write
 CTICK = 1 and set bit 3 in every CCTRL write, so they need a core with spec v0.9.
 
-## 7. Arithmetic gaps
+## 7. Arithmetic gaps (mostly resolved)
 
-Each of these cost code or registers in the generic program:
+The program had no way to do these directly:
 
-- **No add-with-carry or subtract-with-borrow:** the 16-bit pitch-offset sum and clamp take
-  14 instructions of branches.
+- **Look up by a register:** every `LDT` had an `LDA Rn` in front of it.
+- **Subtract from a register:** the value went to a temporary register first.
+- **Count up:** `LDA`, `ADD #1`, `STA`, twice per harmonic.
+
+**Now:** spec v0.11 has `LDT`, `JZ` and `JNZ` with a register, `INC` and `RSUB` (§3.2).
+The copper is no larger, because the arithmetic now shares one adder (§10).
+
+The players don't use them yet. On a trial version of `amycop.py`, with every tune of the four
+amyconv sets, the drum machine and the Music Box (78.6 million instructions, 8 harmonics):
+
+| Trial program | Instructions executed | RAM accesses | Code bytes |
+|---|---|---|---|
+| as shipped | 100 % | 100 % | 1,299 |
+| with all of them | 70.2 % | 78.4 % | 1,193 |
+
+Every AMY write is the same, in the same tick. Each one's share, measured
+by itself on top of the rewriting, on the first 14 s of each tune:
+
+| Added | Instructions | RAM accesses | Code bytes |
+|---|---|---|---|
+| rewriting only: the band test as `k - harmonics`, one branch | -2.2 % | -2.2 % | -12 |
+| `LDT`, `JZ`, `JNZ` with a register | -8.8 % | -3.5 % | -50 |
+| `INC` (with a `DJNZ` counter) | -11.3 % | -8.3 % | -8 |
+| `RSUB` | -7.2 % | -7.5 % | -36 |
+
+**Still open,** and not worth their logic for the players:
+
+- **No add or subtract with carry:** the 16-bit pitch-offset sum takes branches. `ADC` and `SBC` were
+  tried, and would save 14 bytes and no time. They are in commit 0344e4d, before they were taken out.
 - **No shifts:** the voice's harmonic base (8v or 16v) has to come in as a start parameter.
 - **`LDT` indexes only 256 bytes:** tables per instrument and harmonic must fit in 256 entries
   (12 × 16 = 192 just fits), and the 13 per-instrument fields are packed into the unused slots
@@ -143,13 +170,6 @@ Each of these cost code or registers in the generic program:
 - **WAIT takes only constants:** a retrigger period from a table is a DJNZ loop of `WAIT 8`.
 - **A thread can't know its own number:** each voice's constants come in through a one-off
   start at set-up (vinit).
-
-**Fixes, roughly by value:**
-- ADC/SBC.
-- ASL/LSR.
-- `WAIT Rn`.
-- `LDT addr, Rn` (address + ACC + 256 × Rn).
-- R15 set to the thread number at every start.
 
 ## 8. Smaller things
 
