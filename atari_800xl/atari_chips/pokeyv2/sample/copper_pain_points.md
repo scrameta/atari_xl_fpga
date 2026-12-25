@@ -12,7 +12,7 @@ How it went overall: one generic copper program (`amycop.py`, 1.2 KB of code, th
 every player; only its tables come from the instruments) replaces the engine. In the models,
 every player except Draconus produces audio bit-identical to its engine version (item 6 below
 explains Draconus). The 6502 sends one copper start per old engine event, and its worst frame
-costs about 7–8 % more cycles than with the engine, before any waits on the start latch.
+costs about 7–8 % more cycles than with the engine.
 
 ## 1. A start to a busy thread makes the 6502 wait (not a problem in practice)
 
@@ -26,12 +26,19 @@ any voice, waits until the copper has finished the first event. That could happe
 - a vibrato jump just before a note.
 
 **The estimates here were wrong.** This item used to give waits of 0.2 to 0.7 ms in the worst frame.
-They assumed the 6502 needs only 10 µs between two starts, but amyconv takes about 200 µs, and by then
-the copper has normally finished. With the 6502 player in py65 against a timed copper model
-(uncontended core-clock RAM), none of amyconv's nine tunes ever waits, even in the build that doesn't
-merge events (`NOMERGE`). So the players' merging of back-to-back events into one start (`cop.h`,
-`amyconv.s`) isn't needed for this, though it does no harm. The drum machine and the Music Box
-weren't run this way, only checked against the bound below.
+They assumed the 6502 needs only 10 µs between two starts to the same voice. The players take much
+longer, and by then the copper has finished. In py65 against a timed copper model (uncontended
+core-clock RAM):
+
+- **amyconv:** typically 200 µs or more between two starts to the same voice, and never under 120 µs
+  in the first minute of each tune. None of the nine tunes ever waits, vibrato included, even in
+  the build that doesn't merge events (`NOMERGE`).
+- **Drum machine and Music Box:** their driver, `cop.h`, takes at least 270 µs between two starts, even
+  called back to back. With each player's instruments, a select, an on and an off sent as separate
+  starts to one voice never waited. The whole players weren't run this way.
+
+So the players' merging of back-to-back events into one start (`cop.h`, `amyconv.s`) isn't needed for
+this, though it does no harm.
 
 Only a player that sends its starts much faster would wait. As a bound, here are the 6502's waits
 with the register writes only 8 cycles apart (first 60 s of a tune; the drum machine's and Music
