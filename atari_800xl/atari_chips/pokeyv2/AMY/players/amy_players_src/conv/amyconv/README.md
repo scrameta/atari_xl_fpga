@@ -17,7 +17,7 @@ start). The screen goes white while the player runs, so its share of each frame 
 band. A new tune starts from silence (every harmonic jumps to 0, then two quiet frames); at its
 end a tune loops with the voices carrying on.
 
-Needs the copper with copper++ (spec v0.9, for the 1 ms tick) in the sample engine, 64 KiB sample RAM, the AMY Rev C
+Needs the copper with copper++ (spec v0.11) in the sample engine, 64 KiB sample RAM, the AMY Rev C
 at 8.192 MHz (`STEP_NUM / STEP_DEN = 3 / 7`) and AMY at `$D2C0`. It uses 8 voices × 8 harmonics and
 INDIVIDUAL output (voices 0 1 3 6 7 left, 0 2 4 5 6 right).
 
@@ -25,7 +25,7 @@ INDIVIDUAL output (voices 0 1 3 6 7 left, 0 2 4 5 6 right).
 
 Each XEX starts with a load segment that puts the set's copper note engine into the sample RAM at
 $E000 (`copgen.py` builds it from the set's instruments: entry stubs, tables and the generic engine
-code, 3.4–3.6 KB) and is then overwritten by the player, so the instruments cost the 6502 no memory
+code, 3.3–3.5 KB) and is then overwritten by the player, so the instruments cost the 6502 no memory
 (the player is about 1 KB smaller than with the engine's RAM image). Thread v plays voice v; each
 engine event of the old player is one copper start:
 
@@ -33,7 +33,7 @@ engine event of the old player is one copper start:
 |---|---|
 | note on (`$48+v`, `$68+v`) | note, level, band limit (3 × CPARAM), CADDRL, CSTART |
 | note off, instrument | CADDRL, CSTART |
-| vibrato jump | frequency low and high (2 × CPARAM), CADDRL, CSTART |
+| vibrato jump | frequency low and high (2 × CPARAM), CADDRL, CSTART + $80 (a call) |
 
 CADDRL is the entry for the voice's instrument; CADDRH picks the Rev C mode's entries. Before each
 start the player waits for the start latch (CCTRL bit 6).
@@ -43,7 +43,9 @@ instrument, the two go as one start of a combined entry (on the next page of stu
 select then on, on then off, two ons with the same band limit (a legato pair: the second note and level as R3, R4), off then on. Otherwise the held
 event goes first. It goes in any case when the stream waits for the next frame. This was meant to save
 the 6502 a wait for the copper to finish the first event, but it isn't needed for that: the player
-never waits without it either (see Checks). The vibrato now goes through the copper too: the 6502 can't write the chip while the copper may be in the middle of a command. Where the
+never waits without it either (see Checks). The vibrato goes through the copper too: the 6502 can't write the chip while the copper may be in the middle of a command.
+It is a copper call, so the voice's own program goes on: an instrument can have both vibrato and
+retriggers (none does yet; `copper/test_vib.py` tests it). Where the
 6502 does write the chip (set-up, the Rev C lock and unlock, a new tune's cut to silence) it stops
 the copper's threads first.
 

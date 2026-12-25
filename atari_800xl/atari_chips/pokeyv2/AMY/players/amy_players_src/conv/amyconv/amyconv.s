@@ -3,7 +3,7 @@
 ; does what the AMY note engine did: 8 voices x 8 harmonics, INDIVIDUAL mode, AMY Rev. C at
 ; 8.192 MHz).  Each engine event is a copper start on the voice's thread.
 ;
-; Per frame the VBI first sends the vibrato (frequency jumps, each a copper start on the
+; Per frame the VBI first sends the vibrato (frequency jumps, each a copper call on the
 ; voice), then reads the tune's stream until a wait and sends its events:
 ;   $00-$3F wait n+1 frames         $40+v note off v
 ;   $48+v   note on v: note, level  $50+v vibrato depth for voice v
@@ -32,6 +32,7 @@ CADDRH  = $D297
 CSTART  = $D298
 CTICKL  = $D29B
 CTICKH  = $D29C
+CCALL   = $80                   ; CSTART: + voice, a call: the voice's own program goes on afterwards
 CSTOP   = $0B                   ; CCTRL: run, stop all, and CTICK in ms (set in every CCTRL write)
 CBASE   = $D29D
 CPARAM  = $D29E
@@ -396,8 +397,9 @@ offon_lo: .repeat COP_NINST, I
         .endrep
 
 ; vibrato: voices with a depth and a note get the note's pitch + lfo, as a jump: a copper
-; start on the voice (vib entry: R0 = C, the low byte, R1 = B, the high byte).  The 6502
-; can't write the chip itself while the copper may be in the middle of a command.
+; call on the voice (vib entry: R0 = C, the low byte, R1 = B, the high byte), so its program (a
+; retrigger loop, say) goes on.  The 6502 can't write the chip itself while the copper may be in
+; the middle of a command.
 vibrato:
         lda phase               ; the lfo changes on odd frames
         lsr a
@@ -441,7 +443,9 @@ vibrato:
         sta CPARAM
         lda #COP_VIB            ; a frequency jump
         sta CADDRL
-        stx CSTART
+        txa
+        ora #CCALL
+        sta CSTART
 @n:     inx
         cpx #8
         bne @v

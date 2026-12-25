@@ -12,7 +12,7 @@ Writes:
             core), then is overwritten by the player: prepend it to the player's
             XEX (cat OUT.xex player.xex > final.xex), so the image costs the player no memory
   OUT.h     C:    COP_PAGE_X, COP_PAGE_L (the page of the single entries; the combined ones are
-                  on the next page), COP_VINIT, COP_CUT, COP_VIB, COP_SEL(i), COP_ON(i),
+                  on the next page), COP_VINIT, COP_CUT, COP_VIB (call it: CSTART bit 7), COP_SEL(i), COP_ON(i),
                   COP_OFF(i), COP_SELON(i), COP_ONOFF(i), COP_ON2(i), COP_OFFON(i)
   OUT.inc   ca65: the same as constants (COP_SEL0 ... COP_OFFON0 and COP_STRIDE)"""
 import sys, os, json
