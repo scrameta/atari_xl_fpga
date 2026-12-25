@@ -3,10 +3,10 @@
 What got in the way while moving the drum machine, the AMY Music Box and amyconv (all four
 sets) from the AMY note engine to copper++ (spec v0.6), roughly in order of how much it hurt.
 Each has the workaround the players use now and a suggested fix. Items marked **resolved** are
-in the core now (spec v0.9), and are kept so that the numbering stays the same. The players
-use the exact tick (6a), but still work around 3 and 4.
+in the core now (spec v0.10), and are kept so that the numbering stays the same. The players
+use the exact tick (6a), but still work around 3 and 4, and don't use calls (2).
 
-Still open: 2, 5, 6, 7 and the rest of 8. Item 1 turned out not to be a problem.
+Still open: 6, 7 and the rest of 8. Item 1 turned out not to be a problem.
 
 How it went overall: one generic copper program (`amycop.py`, 1.2 KB of code, the same for
 every player; only its tables come from the instruments) replaces the engine. In the models,
@@ -58,7 +58,7 @@ latch at once. It works in simulation and cuts the MOD's bound to 0.7 ms, but co
 for no gain in today's players. It is in PR 12 (closed, not merged), branch
 `feature/scrameta/copper-pending-start`, in case a faster player ever needs it.
 
-## 2. A start always replaces the program
+## 2. A start always replaces the program (resolved)
 
 amyconv's vibrato is a frequency jump, now a copper start on the voice, so it ends whatever
 that thread was waiting in: a retrigger loop or the release ceiling's decay loop. amyconv's
@@ -66,10 +66,16 @@ instruments have no retriggers, and vibrato only goes to sounding voices, so not
 today. Any instrument with a retrigger would break, though: a pitch effect would cancel its
 retriggers.
 
-**Fix:** a start flag, for example in a CSTART bit, meaning "call this entry from where the
-thread is". The thread pushes its PC and remaining wait, runs the entry to RET, then carries on
-waiting. That gives message handling without losing state. A cheaper partial fix is a host
-write to one thread register (`CPOKE t, r, v`), for parameters that only change a running loop.
+**Now:** `CSTART` bit 7 is a call (spec §6). The entry runs to its STOP, and the thread then goes on
+with the rest of its WAIT. It costs about 14 LUTs and 2 flip-flops, because the waiting thread's
+context stays where it is in sample RAM: nothing is pushed. The other idea here, a host write to one
+thread register (`CPOKE t, r, v`), couldn't write a pitch in the middle of a wait: the program would
+have had to look for it.
+
+The players still send vibrato as an ordinary start, as none of their instruments needs more. Setting
+bit 7 alone isn't enough for one that retriggers: the vib entry takes its frequency in R0 and R1,
+where the note's program keeps its note and level, and the retriggers use the level. That program
+would first have to keep its level in another register.
 
 ## 3. The 6502 can't safely write the chip while the copper runs (resolved)
 
@@ -89,16 +95,16 @@ to be idle (`WAITBIT $C0, $80`) before every command.
 dropped, and its programs need no WAITBITs for AMY. The 6502 still has to poll before its own
 writes.
 
-## 5. No clock a program can read
+## 5. No clock a program can read (resolved)
 
-Threads can't tell the time. That means:
+Threads couldn't tell the time. That meant:
 
-- they can't share a vibrato phase;
-- they can't timestamp an event;
-- they can't reproduce the engine's global 8 ms grid (item 6).
+- they couldn't share a vibrato phase;
+- they couldn't timestamp an event;
+- they couldn't reproduce the engine's global 8 ms grid (item 6).
 
-**Fix:** `LDA TICK`, giving the low byte of a free-running tick counter (8 flip-flops plus a
-mux input).
+**Now:** `LDA TICK` (`$FE`) gives the low byte of a tick counter that all threads share (spec §5).
+It costs about 33 LUTs and 8 flip-flops. The players don't use it.
 
 ## 6. The one difference from the engine: release decay timing
 
@@ -110,7 +116,8 @@ on the grid is later than the note's.
 Only once in all the tests does that change a "rising attack" decision: Draconus at 80.04 s,
 voice 3, seven harmonics with an attack slope instead of a jump. The audio difference there is
 37 RMS against a signal of about 2,660 RMS, roughly −37 dB. Arguably the copper is the more
-accurate of the two. Matching the engine exactly needs item 5.
+accurate of the two. Matching the engine exactly would need the program
+to follow the grid with `LDA TICK` (item 5).
 
 ## 6a. The tick isn't 1 ms (resolved)
 
