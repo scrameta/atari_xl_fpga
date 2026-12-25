@@ -246,8 +246,8 @@ on:     bit CCTRL
 ; An event for voice X (A: 1 select, 2 on, 3 off; the instrument vinst,x; an on's note vnote,x,
 ; level tmp, band limit hm2).  The last event is held back: when this one is for the same voice
 ; and instrument, the two go as one start of a combined entry (select then on, on then off, two
-; ons with the same band limit, off then on), so the 6502 doesn't wait for the copper to finish
-; the first; otherwise the held one goes, and this one is held.  flush sends the held event.
+; ons with the same band limit, off then on), which isn't needed to save a wait: the copper is
+; done in time anyway; otherwise the held one goes, and this one is held.  flush sends the held event.
 ev:     sta evop
         cpx hv
         bne @hold0
