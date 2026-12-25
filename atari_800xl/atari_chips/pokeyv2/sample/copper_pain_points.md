@@ -6,7 +6,7 @@ Each has the workaround the players use now and a suggested fix. Items marked **
 in the core now (spec v0.9), and are kept so that the numbering stays the same. The players
 use the exact tick (6a), but still work around 3 and 4.
 
-Still open: 1, 2, 5, 6, 7 and the rest of 8.
+Still open: 2, 5, 6, 7 and the rest of 8. Item 1 turned out not to be a problem.
 
 How it went overall: one generic copper program (`amycop.py`, 1.2 KB of code, the same for
 every player; only its tables come from the instruments) replaces the engine. In the models,
@@ -14,35 +14,42 @@ every player except Draconus produces audio bit-identical to its engine version 
 explains Draconus). The 6502 sends one copper start per old engine event, and its worst frame
 costs about 7–8 % more cycles than with the engine, before any waits on the start latch.
 
-## 1. A start to a busy thread makes the 6502 wait
+## 1. A start to a busy thread makes the 6502 wait (not a problem in practice)
 
-There's one start latch, and a start is only taken when its thread is at rest. So when the
-6502 sends two events to the same voice in one frame, it waits at the second until the copper
-has finished the first. That happens with:
+There's one start latch, and a start is only taken when its thread is at rest. So when the 6502
+sends a second event to a voice that is still busy, the latch stays full, and its next start, for
+any voice, waits until the copper has finished the first event. That could happen with:
 
 - a closed hat's off straight after its on;
 - a snare's wires choke;
 - amyconv's legato second note;
 - a vibrato jump just before a note.
 
-It also blocks every other start queued behind it.
+**The estimates here were wrong.** This item used to give waits of 0.2 to 0.7 ms in the worst frame.
+They assumed the 6502 needs only 10 µs between two starts, but amyconv takes about 200 µs, and by then
+the copper has normally finished. With the 6502 player in py65 against a timed copper model
+(uncontended core-clock RAM), none of amyconv's nine tunes ever waits, even in the build that doesn't
+merge events (`NOMERGE`). So the players' merging of back-to-back events into one start (`cop.h`,
+`amyconv.s`) isn't needed for this, though it does no harm. The drum machine and the Music Box
+weren't run this way, only checked against the bound below.
 
-| Player | Back-to-back starts | 6502 wait per frame, worst (core-clock RAM / 2×PHI2 RAM) |
-|---|---|---|
-| Drum machine | 325 of 1,140 | 0.2 / 1.0 ms |
-| AMY Music Box | 12 of 864 | 0.7 / 2.6 ms (set-up: four Rev C selects) |
-| amyconv Draconus | 638 | 0.45 / 2.7 ms |
-| amyconv Axel F (MOD) | 1,930 | 0.4 / 2.0 ms |
+Only a player that sends its starts much faster would wait. As a bound, here are the 6502's waits
+with the register writes only 8 cycles apart (first 60 s of a tune; the drum machine's and Music
+Box's test logs):
 
-The waits are estimates: the earlier start's RAM accesses and AMY commands at about 2.44 µs
-each, less the 6502's own time between the two starts. The old engine had a 16-event queue,
-so the 6502 never waited.
+| Player | Merging | Total | Worst frame |
+|---|---|---|---|
+| amyconv Axel F (MOD) | yes | 9.3 ms | 0.21 ms |
+| amyconv Axel F (MOD) | no | 31.1 ms | 0.93 ms |
+| amyconv Warhawk | no | 13.7 ms | 0.45 ms |
+| amyconv Draconus | no | 10.0 ms | 0.44 ms |
+| Drum machine | yes | 0.04 ms | 0.04 ms |
+| AMY Music Box | yes | 0.5 ms | 0.47 ms (set-up) |
 
-**Fix:** when the latch's thread is busy, copy the start (address, base, parameters) into a
-mailbox in that thread's context area and free the latch at once. The thread takes its
-mailbox when it next rests, instead of a new start being written into it. That's a few more
-RAM writes and one flag per thread. Alternatively, keep a pending start per thread, but the
-parameters make that about 64 flip-flops per thread.
+**Tried and left out:** a pending start per thread, kept in the thread's context area, which frees the
+latch at once. It works in simulation and cuts the MOD's bound to 0.7 ms, but costs about 56 LUTs
+for no gain in today's players. It is in PR 12 (closed, not merged), branch
+`feature/scrameta/copper-pending-start`, in case a faster player ever needs it.
 
 ## 2. A start always replaces the program
 
@@ -136,7 +143,7 @@ Each of these cost code or registers in the generic program:
   it (spec §6). The players still detect it by reading CCTRL's run bit back.
 - **Writes per event:** a note on is 5 writes plus a latch poll, against the engine's 4.
 - **6502 cycles:** about the same. Draconus's worst frame is 2,373 cycles (2,213 with the
-  engine) and the MOD's is 2,785 (2,571), not counting the waits in item 1.
+  engine) and the MOD's is 2,785 (2,571).
 - **Copper time:** a note costs 550–940 copper instructions and 1,900–3,200 RAM accesses,
   most of them register operands. How fast that is depends on the RAM arbiter: give the
   copper every free cycle at the core clock.
