@@ -442,7 +442,7 @@ begin
 
     ------------------------------------------------------------------ sample RAM
     -- address: the PC, a table byte, or a context byte (thread, offset)
-    process (state_reg, pc_reg, idx_reg, tt_reg, cur_reg, hdr_off, call_reg, depth_reg, running_reg, ready_reg,
+    process (state_reg, pc_reg, idx_reg, tt_reg, cur_reg, hdr_off, call_reg, iret_reg, depth_reg, running_reg, ready_reg,
              target, acc_reg, rn, tadr_reg)
       variable thr : std_logic_vector(2 downto 0);
       variable off : std_logic_vector(5 downto 0);
@@ -456,7 +456,8 @@ begin
       case state_reg is
         when st_fetch | st_opnd | st_tab => ram_req_i <= '1';
         when st_init            => ram_req_i <= '1'; ram_we <= '1';
-                                   thr := std_logic_vector(tt_reg); off := "00" & call_reg & std_logic_vector(idx_reg);
+                                   thr := std_logic_vector(tt_reg); off := "000" & std_logic_vector(idx_reg);
+                                   if iret_reg = "00" then off(3) := call_reg; end if;   -- not a FORK or a start during a call
         when st_par             => ram_req_i <= '1'; ram_we <= '1';
                                    thr := std_logic_vector(tt_reg); off := "010" & std_logic_vector(idx_reg);
         when st_reg             => ram_req_i <= '1'; off := "01" & rn;

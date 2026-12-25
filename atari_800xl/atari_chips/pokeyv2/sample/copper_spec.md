@@ -327,8 +327,8 @@ The next ones went through GHDL's Verilog output, which gives other totals, so v
 | | LUTs | Flip-flops |
 |---|---|---|
 | v0.9 | 1436 | 370 |
-| with the call (v0.10) | 1469 | 372 |
-| with the call and `LDA TICK` (v0.10) | 1492 | 380 |
+| with the call (v0.10) | 1450 | 372 |
+| with the call and `LDA TICK` (v0.10) | 1483 | 380 |
 
 - No M9K: all thread state is in sample RAM.
 - Yosys maps muxes and state machines less tightly than Quartus, so these are upper bounds; the Quartus fitter report for the `full_quad` build is the real figure.
@@ -347,6 +347,6 @@ The next ones went through GHDL's Verilog output, which gives other totals, so v
   - 40 `STOREA`s across a page boundary, with the checksum and the final pointer checked;
   - the context-area error, also for a pointer that wraps past `$FFFF`;
   - a protected register storing 0.
-- `tb_sio_fifo/tb_copper_call.vhd` tests the call: a program with state in its stack, `REF` count, base, ACC and C makes the same writes in the same ticks with calls as without, at each clock around a tick. It also covers freezing, stopped threads, entries that take over, and `CKILL`. `test_call.py` runs the same programs in the model.
+- `tb_sio_fifo/tb_copper_call.vhd` tests the call: a program with state in its stack, `REF` count, base, ACC and C makes the same writes in the same ticks with calls as without, at each clock around a tick. It also covers freezing, stopped threads, entries that take over, `FORK`s and starts of other threads during a call, and `CKILL`. `test_call.py` runs the same programs in the model.
 - `tb_sio_fifo/tb_copper_tick.vhd` tests the tick periods and `LDA TICK`.
 - **To do:** an assembler for hand-written programs (sound effects, SIO sequences), with `STORE`/`STOREA` and the FIFO registers.

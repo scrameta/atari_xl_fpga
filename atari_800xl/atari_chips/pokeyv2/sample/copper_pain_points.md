@@ -67,7 +67,7 @@ today. Any instrument with a retrigger would break, though: a pitch effect would
 retriggers.
 
 **Now:** `CSTART` bit 7 is a call (spec §6). The entry runs to its STOP, and the thread then goes on
-with the rest of its WAIT. It costs about 33 LUTs and 2 flip-flops, because the waiting thread's
+with the rest of its WAIT. It costs about 14 LUTs and 2 flip-flops, because the waiting thread's
 context stays where it is in sample RAM: nothing is pushed. The other idea here, a host write to one
 thread register (`CPOKE t, r, v`), couldn't write a pitch in the middle of a wait: the program would
 have had to look for it.
@@ -104,7 +104,7 @@ Threads couldn't tell the time. That meant:
 - they couldn't reproduce the engine's global 8 ms grid (item 6).
 
 **Now:** `LDA TICK` (`$FE`) gives the low byte of a tick counter that all threads share (spec §5).
-It costs about 23 LUTs and 8 flip-flops. The players don't use it.
+It costs about 33 LUTs and 8 flip-flops. The players don't use it.
 
 ## 6. The one difference from the engine: release decay timing
 
