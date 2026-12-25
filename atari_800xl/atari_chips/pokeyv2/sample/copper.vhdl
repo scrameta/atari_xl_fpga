@@ -61,6 +61,8 @@
 --   11000111 lo hi    CALL addr     (until RET)
 --   11001000          RET
 --   1100101p r m      WAITBIT/WAITCLR: stall while (reg & m) /= 0 (p=0) or = 0 (p=1)
+--   11001001 n        ADC Rn        ACC += Rn + C, C = carry
+--   11000011 n        SBC Rn        ACC -= Rn + C, C = borrow
 --   1100110a r        STORE r (a=0) / STOREA r (a=1): RAM[R15:R14] <= register base+r,
 --                     R15:R14 += 1; STOREA also ACC = ACC + value + C, C = carry out.
 --                     A pointer in the context area stops the thread with its error flag.
@@ -302,7 +304,7 @@ architecture vhdl of copper is
           when x"C5" => return "11";                               -- REFL lo hi n
           when x"C6" | x"C7" | x"CA" | x"CB" => return "10";       -- JUMP, CALL, WAITBIT/CLR
           when x"CC" | x"CD" => return "01";                       -- STORE r, STOREA r
-          when x"CE" | x"CF" => return "01";                       -- INC, RSUB Rn
+          when x"CE" | x"CF" | x"C9" | x"C3" => return "01";       -- INC, RSUB, ADC, SBC Rn
           when x"D8" | x"D9" | x"DA" => return "11";               -- LDT, JZ, JNZ lo hi n
           when others =>
             if op(7 downto 3) = "11100" then return "10"; end if;  -- FORK lo hi
@@ -446,12 +448,13 @@ begin
     -- or the byte read (STOREA, st_sp)
     alu_x    <= unsigned(brd_reg) when state_reg = st_sp else
                 unsigned(rdat_reg) when state_reg = st_reg else unsigned(o1_reg);
-    -- op_reg(1) is 1 to subtract: SUB $F6/F7, RSUB $CF;
-    -- 0 to add: ADD $F4/F5, STOREA $CD
+    -- op_reg(1) is 1 to subtract: SUB $F6/F7, SBC $C3, RSUB $CF;
+    -- 0 to add: ADD $F4/F5, ADC $C9, STOREA $CD
     alu_inv  <= op_reg(1);
-    alu_a    <= not acc_reg when op_reg(5) = '0' and op_reg(1) = '1' else acc_reg;    -- RSUB $CF: Rn - ACC
-    alu_b    <= not alu_x when op_reg(5) = '1' and op_reg(1) = '1' else alu_x;
-    alu_ci   <= c_reg when op_reg(5) = '0' and op_reg(1) = '0' else alu_inv;  -- STOREA: with C
+    alu_a    <= not acc_reg when op_reg(5) = '0' and op_reg(2 downto 1) = "11" else acc_reg;   -- RSUB $CF: Rn - ACC
+    alu_b    <= not alu_x when (op_reg(5) = '1' and op_reg(1) = '1') or op_reg(3 downto 1) = "001"   -- SUB, SBC
+                else alu_x;
+    alu_ci   <= c_reg xor alu_inv when op_reg(5) = '0' and op_reg(2 downto 1) /= "11" else alu_inv;  -- ADC, SBC, STOREA: with C
     alu_s    <= ('0' & alu_a & '1') + ('0' & alu_b & alu_ci);
     alu_c    <= alu_s(9) xor alu_inv;
     refn     <= (others => '0')                         when op_reg = x"C7" else      -- CALL
@@ -870,7 +873,7 @@ begin
             end if;
           elsif op_reg = x"D8" or op_reg = x"D9" or op_reg = x"DA" then  -- LDT, JZ, JNZ with Rn: read it first
             state_next <= st_reg;
-          elsif op_reg = x"CE" or op_reg = x"CF" then           -- INC, RSUB
+          elsif op_reg = x"CE" or op_reg = x"CF" or op_reg = x"C9" or op_reg = x"C3" then  -- INC, RSUB, ADC, SBC
             state_next <= st_reg;
           elsif op_reg = x"FE" then                             -- LDA TICK
             acc_next <= tcnt_reg;
@@ -976,12 +979,12 @@ begin
               acc_next <= alu_x;                                -- the instruction without it ($F8-$FA)
               op_next(5) <= '1';
               state_next <= st_exec;
-            elsif op_reg(3) = '1' and op_reg(1 downto 0) /= "11" then   -- DJNZ, INC
+            elsif op_reg(3 downto 2) = "11" and op_reg(1 downto 0) /= "11" then   -- DJNZ, INC
               d := (others => not op_reg(1)); d(0) := '1';      -- - 1, + 1
               wv_next <= std_logic_vector(x + d);
               state_next <= st_regw;
             else
-              if op_reg(2) = '0' then acc_next <= alu_x;
+              if op_reg(5) = '1' and op_reg(2) = '0' then acc_next <= alu_x;     -- LDA
               else acc_next <= alu_s(8 downto 1); c_next <= alu_c; end if;
               state_next <= st_next;
             end if;
