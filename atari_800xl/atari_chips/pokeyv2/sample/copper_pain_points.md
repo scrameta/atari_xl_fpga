@@ -175,7 +175,7 @@ by itself on top of the rewriting, on the first 14 s of each tune:
 ## 8. Smaller things
 
 - **Detection (resolved):** `CAPABILITY2` bit 1 says there is a copper, and `RESTRICT2` can hide
-  it (spec §6). The players still detect it by reading CCTRL's run bit back.
+  it (spec §6). The players detect it that way too.
 - **Writes per event:** a note on is 5 writes plus a latch poll, against the engine's 4.
 - **6502 cycles:** about the same. Draconus's worst frame is 2,373 cycles (2,213 with the
   engine) and the MOD's is 2,785 (2,571).

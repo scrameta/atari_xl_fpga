@@ -360,6 +360,7 @@ The next ones went through GHDL's Verilog output, which gives other totals, so v
   - the context-area error, also for a pointer that wraps past `$FFFF`;
   - a protected register storing 0.
 - `tb_sio_fifo/tb_copper_call.vhd` tests the call: a program with state in its stack, `REF` count, base, ACC and C makes the same writes in the same ticks with calls as without, at each clock around a tick. It also covers freezing, stopped threads, entries that take over, `FORK`s and starts of other threads during a call, and `CKILL`. `test_call.py` runs the same programs in the model.
+- `test_vib.py`, beside `copper.py`, tests the AMY players' vibrato call.
 - `tb_sio_fifo/tb_copper_tick.vhd` tests the tick periods and `LDA TICK`.
 - `tb_sio_fifo/tb_copper_alu.vhd` tests the arithmetic: each result and carry, with edge values and pseudo-random ones. `test_alu.py` does the same in the model.
 - **To do:** an assembler for hand-written programs (sound effects, SIO sequences), with `STORE`/`STOREA` and the FIFO registers.
