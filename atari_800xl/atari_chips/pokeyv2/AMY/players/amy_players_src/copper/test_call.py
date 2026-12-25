@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""test_call.py - calls (CSTART bit 7) in the copper model: the same programs and results as the
-VHDL's test (tb_sio_fifo/tb_copper_call.vhd)."""
+"""test_call.py - calls (CSTART bit 7) and LDA TICK in the copper model: the same programs and
+results as the VHDL's tests (tb_sio_fifo/tb_copper_call.vhd, tb_copper_tick.vhd)."""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from copper import Model, Asm
@@ -27,8 +27,11 @@ def forkvib(a): a.fork(1, 0x1100)
 def staller(a): a.move(0, 0x61); a.waitclr(1, 1); a.move(2, 0x63); a.stop()
 
 
+def ticker(a): a.label('t'); a.ldtick(); a.mova(0); a.wait(1); a.jump('t')
+
+
 PROGS = {0x1000: looper, 0x1100: vib, 0x1300: taker, 0x1400: forker, 0x1500: staller,
-         0x1600: forkvib, 0x1700: waiter}
+         0x1600: forkvib, 0x1700: waiter, 0x1800: ticker}
 
 
 def run(events, ticks):
@@ -84,6 +87,13 @@ def test_take_over():
     assert len(w) == 1 and m.running == m.ready == 2
     m.regs[0xC1] = 1; m.run_pass()
     assert len(w) == 2 and not m.running
+
+
+def test_tick():
+    m, w = run({0: [('start', 1, 0x1800, 0)]}, 300)
+    assert [d for k, a, d in w] == [k & 255 for k in range(300)]
+    m, w = run({0: [('start', 1, 0x1800, 0)], 5: [('ctrl', 0)], 9: [('ctrl', 1)]}, 12)
+    assert [(k, d) for k, a, d in w][5:] == [(5, 5), (9, 6), (10, 7), (11, 8)]
 
 
 if __name__ == '__main__':

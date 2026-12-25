@@ -10,6 +10,7 @@ Changes from v0.4, the last spec in the repo:
 - `CAPABILITY2` bit 3 and `$D222-$D224` now belong to the SIO FIFO (section 6).
 - **New in v0.9: a tick in exact milliseconds,** `CCTRL` bit 3 (section 5). A `CTICKH` write now also restarts the period.
 - **New in v0.10: a call,** `CSTART` bit 7 (section 6). It runs an entry on a waiting thread, which then goes on with its `WAIT`.
+- **New in v0.10: `LDA TICK`** reads a tick counter (sections 3.2 and 5).
 - Logic measured with yosys (section 10).
 
 Items marked **[open]** still need a decision. copper_pain_points.md lists further proposals.
@@ -100,6 +101,7 @@ The first byte gives the opcode; the top two bits select the group. `r` is a reg
 | `11110101 nn` | 2 | `ADD Rn` | `ACC += Rn`; C = carry out |
 | `11110110 xx` | 2 | `SUB #x` | `ACC -= x`; C = borrow (1 if ACC was below x) |
 | `11110111 nn` | 2 | `SUB Rn` | `ACC -= Rn`; C = borrow |
+| `11111110` | 1 | `LDA TICK` | `ACC` = the tick counter (section 5) |
 | `11111000 lo hi` | 3 | `LDT addr` | `ACC = RAM[addr + ACC]` (16-bit address, ACC added unsigned) |
 | `11111001 lo hi` | 3 | `JZ addr` | Jump if ACC = 0 |
 | `11111010 lo hi` | 3 | `JNZ addr` | Jump if ACC ≠ 0 |
@@ -148,7 +150,7 @@ These stop the thread and set its error flag:
 - stack overflow (a 9th level);
 - `RET` with an empty stack;
 - a `STORE`/`STOREA` pointer in the context area;
-- a reserved opcode: `$C3`, `$C9`, `$CE`, `$CF`, `$D8-$DF`, `$FE`.
+- a reserved opcode: `$C3`, `$C9`, `$CE`, `$CF`, `$D8-$DF`.
 
 There are no timeouts: a `WAITBIT` on a bit that never changes stalls its thread until it is stopped.
 
@@ -178,6 +180,9 @@ PokeyMAX sits in the POKEY socket and sees no video signals, so it can't detect 
 - `MS` is a level, like run: set it in every `CCTRL` write, or the tick goes back to scanlines.
 - A `CTICKH` write restarts the count, so the next tick comes one whole new period later. (Before v0.9 the count carried on; if it had already passed the new period, no tick came until it wrapped at 65,536, about 4 s.) To change the period of a tune locked to the frame, write `SYNC` from the VBI again.
 - The phase starts arbitrary. The `SYNC` strobe (`CCTRL` bit 2) restarts the count and gives a tick at once; writing it once from the VBI locks ticks to the frame.
+- **`LDA TICK`** gives a program the time: the low 8 bits of a counter that every thread shares. It goes up by one each time a tick counts the waits, so a thread that `WAIT`s *n* ticks reads *n* more afterwards, unless it had to wait for its turn past another tick.
+  - It wraps from 255 to 0. `SUB` gives the time since an earlier reading, up to 255 ticks.
+  - It stands still while frozen, like the waits. `SYNC`'s tick counts, and only a reset sets it to 0.
 
 ## 6. Control registers, IRQ and feature flags
 
@@ -323,6 +328,7 @@ The next ones went through GHDL's Verilog output, which gives other totals, so v
 |---|---|---|
 | v0.9 | 1436 | 370 |
 | with the call (v0.10) | 1469 | 372 |
+| with the call and `LDA TICK` (v0.10) | 1492 | 380 |
 
 - No M9K: all thread state is in sample RAM.
 - Yosys maps muxes and state machines less tightly than Quartus, so these are upper bounds; the Quartus fitter report for the `full_quad` build is the real figure.
@@ -342,4 +348,5 @@ The next ones went through GHDL's Verilog output, which gives other totals, so v
   - the context-area error, also for a pointer that wraps past `$FFFF`;
   - a protected register storing 0.
 - `tb_sio_fifo/tb_copper_call.vhd` tests the call: a program with state in its stack, `REF` count, base, ACC and C makes the same writes in the same ticks with calls as without, at each clock around a tick. It also covers freezing, stopped threads, entries that take over, and `CKILL`. `test_call.py` runs the same programs in the model.
+- `tb_sio_fifo/tb_copper_tick.vhd` tests the tick periods and `LDA TICK`.
 - **To do:** an assembler for hand-written programs (sound effects, SIO sequences), with `STORE`/`STOREA` and the FIFO registers.

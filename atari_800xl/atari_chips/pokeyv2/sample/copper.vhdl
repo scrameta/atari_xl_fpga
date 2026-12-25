@@ -75,6 +75,7 @@
 --   11111000 lo hi    LDT addr      ACC = RAM[addr + ACC]
 --   11111001 lo hi    JZ addr       (ACC = 0)   FA JNZ, FB JC, FC JNC
 --   11111101 lo hi n  DJNZ addr,Rn  Rn -= 1, jump if Rn /= 0
+--   11111110          LDA TICK      ACC = the tick counter (8 bits; +1 when a tick counts the waits)
 --   11111111          STOP
 --   others 11xxxxxx   reserved: the thread stops with its error flag set
 --
@@ -191,6 +192,7 @@ architecture vhdl of copper is
   signal restart                 : std_logic;                              -- SYNC or a CTICKH write: the period starts now
   signal div_reg, div_next       : unsigned(15 downto 0) := (others => '0');
   signal tpend_reg, tpend_next   : std_logic := '0';
+  signal tcnt_reg, tcnt_next     : unsigned(7 downto 0) := (others => '0');    -- LDA TICK
 
   -- thread masks
   signal running_reg, running_next : std_logic_vector(7 downto 0) := (others => '0');
@@ -333,6 +335,7 @@ begin
         src_reg     <= '0';
         div_reg     <= (others => '0');
         tpend_reg   <= '0';
+        tcnt_reg    <= (others => '0');
         running_reg <= (others => '0');
         ready_reg   <= (others => '0');
         err_reg     <= (others => '0');
@@ -378,6 +381,7 @@ begin
         src_reg     <= src_next;
         div_reg     <= div_next;
         tpend_reg   <= tpend_next;
+        tcnt_reg    <= tcnt_next;
         running_reg <= running_next;
         ready_reg   <= ready_next;
         err_reg     <= err_next;
@@ -571,7 +575,7 @@ begin
 
     ------------------------------------------------------------------ next state
     process (state_reg, run_reg, ms_reg, caddr_reg, cbase_reg, tickl_reg, period_reg, spend_reg, st_t_reg,
-             st_pc_reg, st_b_reg, st_n_reg, pcnt_reg, par_reg, div_reg, tpend_reg, running_reg,
+             st_pc_reg, st_b_reg, st_n_reg, pcnt_reg, par_reg, div_reg, tpend_reg, tcnt_reg, running_reg,
              ready_reg, err_reg, sig_reg, cur_reg, pc_reg, base_reg, depth_reg, rem_reg, budget_reg,
              endsl_reg, acc_reg, c_reg, lock_reg, call_reg, op_reg, o1_reg, o2_reg, o3_reg, oi_reg, idx_reg,
              tt_reg, wv_reg, iret_reg, nops, acc_ok_reg, brd_reg, target, refn, is_wr, is_store, ptr_inc, st_rest,
@@ -611,6 +615,7 @@ begin
       par_next     <= par_reg;
       div_next     <= div_reg;
       tpend_next   <= tpend_reg;
+      tcnt_next    <= tcnt_reg;
       running_next <= running_reg;
       ready_next   <= ready_reg;
       err_next     <= err_reg;
@@ -668,6 +673,7 @@ begin
           elsif run_reg = '1' then
             if tpend_reg = '1' then                             -- count the waits down
               tpend_next <= '0';
+              tcnt_next <= tcnt_reg + 1;
               tt_next <= (others => '0');
               state_next <= st_tick;
             else
@@ -841,6 +847,8 @@ begin
                 when others => s := ('0' & acc_reg) - ('0' & x); acc_next <= s(7 downto 0); c_next <= s(8);
               end case;
             end if;
+          elsif op_reg = x"FE" then                             -- LDA TICK
+            acc_next <= tcnt_reg;
           elsif op_reg = x"F8" then                             -- LDT
             state_next <= st_tab;
           elsif op_reg(7 downto 3) = "11111" and op_reg(2 downto 0) /= "000" and op_reg(2 downto 1) /= "11" then

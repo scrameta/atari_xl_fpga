@@ -6,7 +6,7 @@ Each has the workaround the players use now and a suggested fix. Items marked **
 in the core now (spec v0.10), and are kept so that the numbering stays the same. The players
 use the exact tick (6a), but still work around 3 and 4, and don't use calls (2).
 
-Still open: 5, 6, 7 and the rest of 8. Item 1 turned out not to be a problem.
+Still open: 6, 7 and the rest of 8. Item 1 turned out not to be a problem.
 
 How it went overall: one generic copper program (`amycop.py`, 1.2 KB of code, the same for
 every player; only its tables come from the instruments) replaces the engine. In the models,
@@ -95,16 +95,16 @@ to be idle (`WAITBIT $C0, $80`) before every command.
 dropped, and its programs need no WAITBITs for AMY. The 6502 still has to poll before its own
 writes.
 
-## 5. No clock a program can read
+## 5. No clock a program can read (resolved)
 
-Threads can't tell the time. That means:
+Threads couldn't tell the time. That meant:
 
-- they can't share a vibrato phase;
-- they can't timestamp an event;
-- they can't reproduce the engine's global 8 ms grid (item 6).
+- they couldn't share a vibrato phase;
+- they couldn't timestamp an event;
+- they couldn't reproduce the engine's global 8 ms grid (item 6).
 
-**Fix:** `LDA TICK`, giving the low byte of a free-running tick counter (8 flip-flops plus a
-mux input).
+**Now:** `LDA TICK` (`$FE`) gives the low byte of a tick counter that all threads share (spec §5).
+It costs about 23 LUTs and 8 flip-flops. The players don't use it.
 
 ## 6. The one difference from the engine: release decay timing
 
@@ -116,7 +116,8 @@ on the grid is later than the note's.
 Only once in all the tests does that change a "rising attack" decision: Draconus at 80.04 s,
 voice 3, seven harmonics with an attack slope instead of a jump. The audio difference there is
 37 RMS against a signal of about 2,660 RMS, roughly −37 dB. Arguably the copper is the more
-accurate of the two. Matching the engine exactly needs item 5.
+accurate of the two. Matching the engine exactly would need the program
+to follow the grid with `LDA TICK` (item 5).
 
 ## 6a. The tick isn't 1 ms (resolved)
 
