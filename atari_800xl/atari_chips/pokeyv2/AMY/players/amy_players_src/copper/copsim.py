@@ -59,7 +59,7 @@ def replay(lines, img, base=0xE000):
             if last.get(th) == t:
                 stats['starts right after one to the same thread'] += 1
             last[th] = t
-            m.post(th, caddr[0] | caddr[1] << 8, cbase, params[:8]); params = []
+            m.post(th, caddr[0] | caddr[1] << 8, cbase, params[:8], bool(v & 0x80)); params = []
             stats['CSTART'] += 1
             run()
             continue

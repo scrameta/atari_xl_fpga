@@ -1,6 +1,6 @@
 -- GHDL testbench for the copper's tick sources (copper_spec.md section 5): scanlines, and exact
 -- milliseconds with CCTRL bit 3. A thread writes a register on every tick; the testbench counts
--- the clocks between the writes.
+-- the clocks between the writes. Then LDA TICK.
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -27,12 +27,17 @@ architecture sim of tb_copper_tick is
   signal now_clk  : natural := 0;              -- clock number
   signal writes   : natural := 0;              -- register writes so far (one per tick)
   signal last     : natural := 0;              -- the clock of the last one
+  signal data     : natural := 0;              -- the last one's data
+  signal bus_wdata : std_logic_vector(7 downto 0);
   signal gap      : natural := 0;              -- clocks between the last two
 
   type mem_t is array (0 to 65535) of std_logic_vector(7 downto 0);
   signal mem : mem_t := (16#1000# => x"00", 16#1001# => x"55",                      -- MOVE 0,$55
                          16#1002# => x"40",                                         -- WAIT 1
                          16#1003# => x"C6", 16#1004# => x"00", 16#1005# => x"10",   -- JUMP $1000
+                         16#1100# => x"FE", 16#1101# => x"F0", 16#1102# => x"00",   -- LDA TICK; MOVA 0
+                         16#1103# => x"40",                                         -- WAIT 1
+                         16#1104# => x"C6", 16#1105# => x"00", 16#1106# => x"11",   -- JUMP $1100
                          others => x"00");
 begin
   clk <= not clk after TCLK / 2 when not done else '0';
@@ -44,7 +49,7 @@ begin
               ram_req => ram_req, ram_we => ram_we, ram_addr => ram_addr, ram_wdata => ram_wdata,
               ram_ack => ram_ack, ram_rdata => ram_rdata,
               area_en => (others => '1'),
-              bus_req => bus_req, bus_we => open, bus_addr => open, bus_wdata => open,
+              bus_req => bus_req, bus_we => open, bus_addr => open, bus_wdata => bus_wdata,
               bus_ack => bus_ack, bus_rdata => x"00");
 
   process (clk)
@@ -67,6 +72,7 @@ begin
       if bus_req = '1' and bus_ack = '0' then
         bus_ack <= '1';
         writes <= writes + 1;
+        data <= to_integer(unsigned(bus_wdata));
         gap <= now_clk - last;
         last <= now_clk;
       end if;
@@ -76,6 +82,7 @@ begin
   process
     variable errors : natural := 0;
     variable t0     : natural;
+    variable v      : natural;
 
     procedure host(r : natural; d : natural) is    -- copper register $D280 + r
     begin
@@ -144,6 +151,24 @@ begin
     cpu_addr <= "10101"; wait until rising_edge(clk);
     check(cpu_do = x"01", "4: CCTRL reads run only");
     gaps(4, 3 * LINE, "4: 3 scanlines");
+
+    report "5. LDA TICK: one more on each tick, and it wraps";
+    host(21, 3); host(27, 1); host(28, 0);
+    host(22, 0); host(23, 16#11#); host(24, 1);
+    next_tick(1000, "5: the start");
+    for i in 1 to 300 loop
+      v := data;
+      next_tick(2 * LINE, "5");
+      wait until rising_edge(clk);
+      check(data = (v + 1) mod 256, "5: tick " & integer'image(data) & " after " & integer'image(v));
+    end loop;
+
+    report "5b. it stands still while frozen, like the waits";
+    host(21, 0); v := data;
+    for i in 1 to 5 * LINE loop wait until rising_edge(clk); end loop;
+    host(21, 1); next_tick(100, "5b");
+    wait until rising_edge(clk);
+    check(data = (v + 1) mod 256, "5b: tick " & integer'image(data) & " after " & integer'image(v));
 
     if errors = 0 then report "ALL PASSED"; else report integer'image(errors) & " FAILURES" severity failure; end if;
     done <= true;
