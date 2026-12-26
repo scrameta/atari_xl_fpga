@@ -1,6 +1,7 @@
 -- GHDL testbench for the copper's signal IRQ through the sample engine (copper_spec.md section 6):
 -- SAMIRQACT bit 4 and the IRQ follow the signal flags. Writing CSIG ends the IRQ when it clears the
--- last flag, and a SIGNAL at any clock around the write is never lost.
+-- last flag. A SIGNAL of another flag at any clock around the write is never lost, nor is one of the
+-- same flag in the clock of the write.
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
