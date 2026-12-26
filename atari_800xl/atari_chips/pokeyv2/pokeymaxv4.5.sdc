@@ -23,6 +23,7 @@ set_clock_groups -asynchronous \
     \pll_v3_inst:pll_inst|altpll_component|auto_generated|pll1|clk[3] \
   }
 
+
 #		IOX_RST : OUT STD_LOGIC;
 #		IOX_INT : IN STD_LOGIC;
 #		IOX_SDA : INOUT STD_LOGIC;
