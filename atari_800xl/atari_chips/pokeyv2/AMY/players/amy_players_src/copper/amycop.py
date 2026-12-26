@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""amycop.py - the AMY note engine as one generic copper++ program (copper_spec.md v0.7: it needs
-the register bus to hold AMY writes while AMY's FIFO is full, so it never polls AMY).
+"""amycop.py - the AMY note engine as one generic copper++ program (copper_spec.md v0.11: it
+needs LDT/JZ/JNZ with a register, INC and RSUB, and the register bus to hold AMY writes while AMY's
+FIFO is full, so it never polls AMY).
 
 The program doesn't depend on the instruments: it reads them from tables built from the
 engine's own RAM image (the words a player used to upload to the engine), so a player keeps
@@ -20,6 +21,9 @@ item 1 of copper_pain_points.md):
   vinit     R0 = harmonics per voice x v, R1 = v (once, at start)     entry VINIT
   cut       every harmonic of the voice jumps to 0                     entry CUT
   vib       R0 = frequency low, R1 = high: a frequency jump            entry VIB
+Vib is a call (CSTART bit 7), so the voice's retriggers and the decay of its ceiling go on; the rest are
+starts. A call comes only while the thread WAITs, and its parameters land in R0 and R1: a program
+must not need those after a WAIT. The retriggers keep the note's level in R_T2 meanwhile.
 The entry's instrument is the voice's current one (the 6502 keeps track of it, as the
 engine did). The entries are 5-byte stubs, two pages per Rev C mode: extensions on STUBS
 (sel, on, off, vinit, cut, vib) and STUBS + $100 (the combined ones), off STUBS + $200 and
@@ -38,6 +42,7 @@ R_NOTE, R_LVL, R_HM = 0, 1, 2            # a note on's parameters
 R_N2, R_L2 = 3, 4                        # ON2: the second note's (then free: the retrigger counters)
 R_CNT, R_T3 = 3, 4
 R_RISE, R_T, R_K, R_IX, R_T2 = 5, 6, 7, 8, 9
+R_KC = R_T2                              # kloop's down counter
 R_I8, R_HB, R_V = 10, 11, 12             # instrument x harmonics per voice; voice constants
 R_CEIL, R_OLD, R_REL = 13, 14, 15        # the voice's state between starts
 
@@ -128,17 +133,19 @@ class CopperAmy:
     def fcmd(self):                      # command $08 + V
         a = self.a; a.ldr(R_V); a.add(0x08); a.mova(0); a.unlock()
 
-    def kloop(self, body):
+    def kloop(self, body):               # for each harmonic: K = 0 up, IX = I8 + K
         a = self.a; lp = self.L('k')
-        a.lda(0); a.sta(R_K)
+        a.lda(0); a.sta(R_K); a.lda(self.hpv); a.sta(R_KC); a.ldr(R_I8); a.sta(R_IX)
         a.label(lp)
-        a.ldr(R_I8); a.addr(R_K); a.sta(R_IX)
         body()
-        a.ldr(R_K); a.add(1); a.sta(R_K); a.sub(self.hpv); a.jnz(lp)
+        a.inc(R_IX); a.inc(R_K); a.djnz(lp, R_KC)
+
+    def in_band(self, out):              # to out if harmonics <= k
+        a = self.a; a.ldr(R_K); a.subr(R_HM); a.jnc(out)
 
     def release(self, xen):
         a = self.a; T = self.T
-        self.cmd_start(); a.ldr(R_I8); a.ldt(T['rel']); a.mova(1)
+        self.cmd_start(); a.ldt(T['rel'], R_I8); a.mova(1)
         if xen: a.move(2, 0)
         a.move(3, 0); self.hcmd()
 
@@ -147,8 +154,7 @@ class CopperAmy:
         # shared subroutines
         a.label('rise')                  # RISE = level >= ceiling + 8
         nr = self.L('nr'); rd = self.L('rd')
-        a.ldr(R_CEIL); a.add(8); a.jc(nr); a.sta(R_T)
-        a.ldr(R_LVL); a.subr(R_T); a.jc(nr)
+        a.ldr(R_CEIL); a.add(8); a.jc(nr); a.rsubr(R_LVL); a.jc(nr)
         a.lda(1); a.sta(R_RISE); a.ret()
         a.label(nr); a.lda(0); a.sta(R_RISE); a.ret()
 
@@ -169,12 +175,12 @@ class CopperAmy:
             # ---- the bodies (subroutines) and their tails
             a.label('selb_' + x)
             if xen:
-                self.cmd_start(); a.ldr(R_I8); a.ldt(T['vty']); a.mova(1); a.ldr(R_V); a.add(0x10); a.mova(0); a.unlock()
-                self.cmd_start(); a.ldr(R_V); a.mova(1); a.ldr(R_I8); a.ldt(T['trim']); a.mova(3); a.move(0, 0x34); a.unlock()
+                self.cmd_start(); a.ldt(T['vty'], R_I8); a.mova(1); a.ldr(R_V); a.add(0x10); a.mova(0); a.unlock()
+                self.cmd_start(); a.ldr(R_V); a.mova(1); a.ldt(T['trim'], R_I8); a.mova(3); a.move(0, 0x34); a.unlock()
                 def selb():
                     self.cmd_start(); a.move(1, 0); a.move(3, 0); self.hcmd()
-                    self.cmd_start(); a.ldr(R_HB); a.addr(R_K); a.mova(1); a.ldr(R_IX); a.ldt(T['det']); a.mova(3); a.move(0, 0x35); a.unlock()
-                    self.cmd_start(); a.ldr(R_HB); a.addr(R_K); a.mova(1); a.ldr(R_IX); a.ldt(T['sto']); a.mova(3); a.move(0, 0x36); a.unlock()
+                    self.cmd_start(); a.ldr(R_HB); a.addr(R_K); a.mova(1); a.ldt(T['det'], R_IX); a.mova(3); a.move(0, 0x35); a.unlock()
+                    self.cmd_start(); a.ldr(R_HB); a.addr(R_K); a.mova(1); a.ldt(T['sto'], R_IX); a.mova(3); a.move(0, 0x36); a.unlock()
                 self.kloop(selb)
             a.lda(1); a.sta(R_REL); a.lda(0); a.sta(R_CEIL); a.ret()
 
@@ -188,18 +194,20 @@ class CopperAmy:
             a.label('rt_' + x)                                   # after a note on: with Rev C its retriggers
             if xen:
                 rl = self.L('rl'); wl = self.L('wl')
-                a.ldr(R_I8); a.ldt(T['cnt']); a.jz('stop'); a.sta(R_CNT)
+                a.ldt(T['cnt'], R_I8); a.jz('stop'); a.sta(R_CNT)
                 a.label(rl)
-                a.ldr(R_I8); a.ldt(T['per']); a.add(1); a.sta(R_T3)
+                a.ldt(T['per'], R_I8); a.add(1); a.sta(R_T3)
+                a.ldr(R_LVL); a.sta(R_T2)                        # a vib call writes R0 and R1
                 a.label(wl); a.wait(8); a.djnz(wl, R_T3)
+                a.ldr(R_T2); a.sta(R_LVL)
                 a.call('rise'); a.call('harm_' + x)
                 a.djnz(rl, R_CNT)
             a.stop()
 
             a.label('dk_' + x)                                   # after a note off: the ceiling falls by the drop every 8 ms
             lp = self.L('dk'); z = self.L('z')
-            a.label(lp); a.ldr(R_I8); a.ldt(T['drop']); a.jz('stop'); a.sta(R_T)
-            a.wait(8); a.ldr(R_CEIL); a.subr(R_T); a.jc(z); a.jz(z); a.sta(R_CEIL); a.jump(lp)
+            a.label(lp); a.ldt(T['drop'], R_I8); a.jz('stop')
+            a.wait(8); a.rsubr(R_CEIL); a.jc(z); a.jz(z); a.sta(R_CEIL); a.jump(lp)
             a.label(z); a.lda(0); a.sta(R_CEIL); a.stop()
 
             # ---- the entries (the stub leaves 8 x instrument in ACC)
@@ -216,35 +224,35 @@ class CopperAmy:
             # ---- the pitch
             a.label('freq_' + x)
             if xen:
-                op = self.L('op'); a.ldr(R_I8); a.ldt(T['offf']); a.jnz(op)
+                op = self.L('op'); a.ldt(T['offf'], R_I8); a.jnz(op)
             g0 = self.L('g0'); gu = self.L('gu'); gd = self.L('gd'); fe = self.L('fe')
             self.cmd_start()
-            a.ldr(R_REL); a.jnz(g0); a.ldr(R_OLD); a.subr(R_NOTE); a.jc(gu)
-            a.ldr(R_I8); a.ldt(T['gdown']); a.jump(gd)
-            a.label(gu); a.ldr(R_I8); a.ldt(T['gup']); a.jump(gd)
+            a.jnz(g0, R_REL); a.ldr(R_OLD); a.subr(R_NOTE); a.jc(gu)
+            a.ldt(T['gdown'], R_I8); a.jump(gd)
+            a.label(gu); a.ldt(T['gup'], R_I8); a.jump(gd)
             a.label(g0); a.lda(0)
             a.label(gd); a.mova(1)
-            a.ldr(R_NOTE); a.ldt(T['fhi']); a.mova(2); a.ldr(R_NOTE); a.ldt(T['flo']); a.mova(3); self.fcmd()
+            a.ldt(T['fhi'], R_NOTE); a.mova(2); a.ldt(T['flo'], R_NOTE); a.mova(3); self.fcmd()
             a.label(fe); a.ldr(R_NOTE); a.sta(R_OLD); a.ret()
             if xen:
                 # pitch offset: a jump to f + 16 off (clamped to 0..8191), then glide to f at the rate
                 nc = self.L('nc'); cc = self.L('cc'); ok = self.L('ok'); big = self.L('big')
                 a.label(op)
-                a.ldr(R_NOTE); a.ldt(T['flo']); a.sta(R_T)
-                a.ldr(R_I8); a.ldt(T['olo']); a.addr(R_T); a.sta(R_T)            # low byte, C = carry
+                a.ldt(T['flo'], R_NOTE); a.sta(R_T)
+                a.ldt(T['olo'], R_I8); a.addr(R_T); a.sta(R_T)            # low byte, C = carry
                 a.jnc(nc); a.lda(1); a.jump(cc)
                 a.label(nc); a.lda(0)
                 a.label(cc); a.sta(R_T2)
-                a.ldr(R_NOTE); a.ldt(T['fhi']); a.addr(R_T2); a.sta(R_T2)
-                a.ldr(R_I8); a.ldt(T['ohi']); a.addr(R_T2); a.sta(R_T2)          # high byte, signed
+                a.ldt(T['fhi'], R_NOTE); a.addr(R_T2); a.sta(R_T2)
+                a.ldt(T['ohi'], R_I8); a.addr(R_T2); a.sta(R_T2)          # high byte, signed
                 a.sub(0x20); a.jc(ok)                                             # 0..$1FFF
                 a.ldr(R_T2); a.sub(0x80); a.jc(big)
                 a.lda(0); a.sta(R_T); a.sta(R_T2); a.jump(ok)                     # below 0
                 a.label(big); a.lda(0xFF); a.sta(R_T); a.lda(0x1F); a.sta(R_T2)  # above 8191
                 a.label(ok)
                 self.cmd_start(); a.move(1, 0); a.ldr(R_T2); a.mova(2); a.ldr(R_T); a.mova(3); self.fcmd()
-                self.cmd_start(); a.ldr(R_I8); a.ldt(T['rate']); a.mova(1)
-                a.ldr(R_NOTE); a.ldt(T['fhi80']); a.mova(2); a.ldr(R_NOTE); a.ldt(T['flo']); a.mova(3); self.fcmd()
+                self.cmd_start(); a.ldt(T['rate'], R_I8); a.mova(1)
+                a.ldt(T['fhi80'], R_NOTE); a.mova(2); a.ldt(T['flo'], R_NOTE); a.mova(3); self.fcmd()
                 a.jump(fe)
 
             # ---- the harmonics: ceiling, attack pass, decay pass
@@ -254,13 +262,12 @@ class CopperAmy:
             a.label(keep); a.lda(0); a.sta(R_REL)
             def atk():
                 rel = self.L('ar'); nxt = self.L('an'); jmp = self.L('aj'); com = self.L('ac')
-                a.ldr(R_HM); a.subr(R_K); a.jc(rel); a.jz(rel)                 # harmonics <= k
-                a.ldr(R_IX); a.ldt(T['lo']); a.sta(R_T)
-                a.ldr(R_LVL); a.subr(R_T); a.jc(rel); a.jz(rel); a.sta(R_T)     # level - offset > 0
+                self.in_band(rel)
+                a.ldt(T['lo'], R_IX); a.rsubr(R_LVL); a.jc(rel); a.jz(rel); a.sta(R_T)     # level - offset > 0
                 self.cmd_start()
-                a.ldr(R_RISE); a.jz(jmp)
-                a.ldr(R_IX); a.ldt(T['atk']); a.mova(1)
-                if xen: a.ldr(R_IX); a.ldt(T['pfa']); a.mova(2)
+                a.jz(jmp, R_RISE)
+                a.ldt(T['atk'], R_IX); a.mova(1)
+                if xen: a.ldt(T['pfa'], R_IX); a.mova(2)
                 a.jump(com)
                 a.label(jmp); a.move(1, 0)
                 if xen: a.move(2, 0)
@@ -269,20 +276,19 @@ class CopperAmy:
                 a.label(nxt)
             self.kloop(atk)
             nod = self.L('nod')
-            a.ldr(R_I8); a.ldt(T['dcy']); a.jz(nod)
+            a.ldt(T['dcy'], R_I8); a.jz(nod)
             def dec():
                 nxt = self.L('dn'); okk = self.L('dk'); go = self.L('dg')
-                a.ldr(R_HM); a.subr(R_K); a.jc(nxt); a.jz(nxt)
-                a.ldr(R_IX); a.ldt(T['atk']); a.jz(go)                          # attack 0: always
-                a.ldr(R_RISE); a.jnz(nxt)                                        # after a rising attack: none
+                self.in_band(nxt)
+                a.ldt(T['atk'], R_IX); a.jz(go)                          # attack 0: always
+                a.jnz(nxt, R_RISE)                                        # after a rising attack: none
                 a.label(go)
-                a.ldr(R_IX); a.ldt(T['lo']); a.sta(R_T)
-                a.ldr(R_LVL); a.subr(R_T); a.jc(nxt); a.jz(nxt)
-                a.ldr(R_IX); a.ldt(T['losus']); a.sta(R_T)                       # max(0, level - (offset + sustain))
-                a.ldr(R_LVL); a.subr(R_T); a.jnc(okk); a.lda(0)
+                a.ldt(T['lo'], R_IX); a.rsubr(R_LVL); a.jc(nxt); a.jz(nxt)
+                a.ldt(T['losus'], R_IX); a.rsubr(R_LVL)                    # max(0, level - (offset + sustain))
+                a.jnc(okk); a.lda(0)
                 a.label(okk); a.sta(R_T)
-                self.cmd_start(); a.ldr(R_IX); a.ldt(T['dec']); a.mova(1)
-                if xen: a.ldr(R_IX); a.ldt(T['pfd']); a.mova(2)
+                self.cmd_start(); a.ldt(T['dec'], R_IX); a.mova(1)
+                if xen: a.ldt(T['pfd'], R_IX); a.mova(2)
                 a.ldr(R_T); a.mova(3); self.hcmd()
                 a.label(nxt)
             self.kloop(dec)
