@@ -8,7 +8,7 @@ use the exact tick (6a), calls (2) and the arithmetic (7), but still work around
 
 Still open: 6 and the rest of 7 and 8. Item 1 turned out not to be a problem.
 
-How it went overall: one generic copper program (`amycop.py`, 1.2 KB of code, the same for
+How it went overall: one generic copper program (`amycop.cop`, 1.2 KB of code, the same for
 every player; only its tables come from the instruments) replaces the engine. In the models,
 every player except Draconus produces audio bit-identical to its engine version (item 6 below
 explains Draconus). The 6502 sends one copper start per old engine event, and its worst frame
@@ -32,7 +32,7 @@ core-clock RAM):
 
 - **amyconv:** typically 200 µs or more between two starts to the same voice, and never under 120 µs
   in the first minute of each tune. None of the nine tunes ever waits, vibrato included, even in
-  the build that doesn't merge events (`NOMERGE`). `latchbench.py`, next to the player, repeats this.
+  the build that doesn't merge events (`NOMERGE`). `latchbench.py`, in the player's `tests/`, repeats this.
 - **Drum machine and Music Box:** their driver, `cop.h`, takes at least 270 µs between two starts, even
   called back to back. With each player's instruments, a select, an on and an off sent as separate
   starts to one voice never waited. The whole players weren't run this way.
@@ -141,7 +141,7 @@ The program had no way to do these directly:
 **Now:** spec v0.11 has `LDT`, `JZ` and `JNZ` with a register, `INC` and `RSUB` (§3.2).
 The copper is no larger, because the arithmetic now shares one adder (§10).
 
-The players use them now (all but `LDA TICK`, item 5). Measured on a trial version of `amycop.py`, with
+The players use them now (all but `LDA TICK`, item 5). Measured on a trial version of the program, with
 every tune of the four amyconv sets, the drum machine and the Music Box (78.6 million instructions, 8
 harmonics); the shipped one is 1,201 bytes, 8 of them to keep the level during a vibrato call:
 
