@@ -621,6 +621,7 @@ begin
       variable callgo : boolean;                  -- a call is set up: load it
       variable oh     : std_logic_vector(7 downto 0);
       variable runv, rdyv : std_logic_vector(7 downto 0);
+      variable sigv, sigs : std_logic_vector(7 downto 0);   -- signal flags left after a clear, and set now
     begin
       mt := cur_reg; ma := 0; mrdy := false; callgo := false;
       state_next   <= state_reg;
@@ -644,7 +645,7 @@ begin
       running_next <= running_reg;
       ready_next   <= ready_reg;
       err_next     <= err_reg;
-      sig_next     <= sig_reg;
+      sigv := sig_reg; sigs := (others => '0');
       cur_next     <= cur_reg;
       pc_next      <= pc_reg;
       base_next    <= base_reg;
@@ -844,7 +845,7 @@ begin
             if call_reg = '1' then state_next <= st_idle;       -- a call's end: the thread waits on
             else ma := 2; state_next <= st_save; end if;
           elsif op_reg(7 downto 3) = "11010" then               -- SIGNAL
-            sig_next(u) <= '1';
+            sigs(u) := '1';
           elsif op_reg(7 downto 3) = "11100" then               -- FORK
             if u = t then                                       -- onto itself: restart
               pc_next <= target; depth_next <= (others => '0'); rem_next <= (others => '0');
@@ -1106,7 +1107,7 @@ begin
             st_b_next <= cbase_reg;
             st_n_next <= pcnt_reg;
             pcnt_next <= (others => '0');
-          when 5 => sig_next <= sig_reg and not cpu_di;
+          when 5 => sigv := sig_reg and not cpu_di;
           when 6 => tickl_next <= cpu_di;
           when 7 => period_next <= unsigned(cpu_di) & unsigned(tickl_reg);
           when 8 => cbase_next <= cpu_di;
@@ -1120,8 +1121,9 @@ begin
       end if;
       if restart = '1' then div_next <= (others => '0'); end if;
       if sig_clear = '1' then
-        sig_next <= (others => '0');
+        sigv := (others => '0');
       end if;
+      sig_next <= sigv or sigs;                                          -- a SIGNAL in the clock of a clear isn't lost
       if cpu_we = '1' and ca = 0 and cpu_di(1) = '1' then                -- STOPALL
         running_next <= (others => '0');
         ready_next <= (others => '0');
