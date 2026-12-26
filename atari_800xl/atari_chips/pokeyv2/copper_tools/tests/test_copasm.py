@@ -23,7 +23,7 @@ RET               | C8
 WAITBIT $0E, $10  | CA 0E 10
 WAITCLR $0B, $F0  | CB 0B F0
 STORE $0D         | CC 0D
-STOREA $0D        | CD 0D
+LDA (R14)+        | CD
 INC R5            | CE 05
 RSUB R4           | CF 04
 SIGNAL 7          | D7
@@ -91,6 +91,7 @@ x:      JUMP x
 
 def test_directives():
     assert code('count = R3\n INC count') == 'CE 03'
+    assert code('ptr = R14\n LDA ( ptr ) +') == 'CD'
     assert code('.byte "A;", 1\n .res 2\n .res 1, $EE\n .org $210\n .byte 9') == '41 3B 01 00 00 EE' + ' 00' * 10 + ' 09'
     assert code('.org $201\n .byte 1\n .align 4\n .byte 2') == '01 00 00 02'
     assert code('.repeat 3, I\n .byte I * 2 ; I\n .endrepeat') == '00 02 04'
@@ -104,7 +105,8 @@ def test_directives():
 def test_errors():
     for text, line, msg in (
             ('STOP\nFROB', 2, 'unknown instruction FROB'), ('JUMP x', 1, 'x is not defined'), ('x:\nx:', 2, 'x is already defined'),
-            ('LDA 5', 1, 'LDA takes #byte or Rn or TICK'), ('LDA #R5', 1, 'R5 is a register, not a number'),
+            ('LDA 5', 1, 'LDA takes #byte or Rn or TICK or (R14)+'), ('LDA (R13)+', 1, 'LDA takes'), ('LDA (R14)', 1, 'LDA takes'),
+            ('ADD (R14)+', 1, 'ADD takes'), ('LDA #R5', 1, 'R5 is a register, not a number'),
             ('LDT $1000, 3', 1, 'LDT takes addr or addr, Rn'), ('WAIT 65', 1, 'count 65 is not in 1 to 64'), ('WAIT 0', 1, 'count 0'),
             ('MOVE 64, 0', 1, 'reg 64'), ('MOVE 0, 256', 1, 'byte 256'), ('WAIT x\nx = 99', 1, 'count 99'),
             ('.if x\n.endif\nx = 1', 1, 'x must be defined before'), ('.if 1', 1, '.if without .endif'), ('.endif', 1, 'cannot read .endif'),

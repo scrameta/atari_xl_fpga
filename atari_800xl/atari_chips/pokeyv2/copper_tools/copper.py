@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""copper.py - behavioural model of the PokeyMAX copper (copper_spec.md v0.11); copasm.py is
+"""copper.py - behavioural model of the PokeyMAX copper (copper_spec.md v0.12); copasm.py is
 the assembler. The model follows copper.vhd's scheduling (round robin, 16-instruction
 slices, tail calls, starts served between instructions), so the two give the same register
 writes in the same order.
@@ -30,7 +30,7 @@ copper++ (per thread: ACC, carry C, R0-R15 in the context area; Z means ACC = 0)
   FE        LDA TICK      ACC = the tick counter, 8 bits
   CC r      STORE r       RAM[R15:R14] = register base+r (0 if the copper may not read it), then
                           R15:R14 += 1; a pointer in $0000-$01FF stops the thread: error
-  CD r      STOREA r      the same, and ACC += that byte + C, C = carry
+  CD        LDA (R14)+    ACC = RAM[R15:R14], then R15:R14 += 1 (C stays); the same error
   C1        LOCK          the slice doesn't end at the instruction budget (until UNLOCK,
   C2        UNLOCK        or the end of the slice: a WAIT, a stall or STOP ends a lock)"""
 
@@ -53,7 +53,7 @@ def nops(op):
     if op >> 6 == 0: return 1
     if op >> 6 == 1: return 0
     if op >> 6 == 2: return 2
-    if op in (0xC0, 0xC4, 0xCC, 0xCD, 0xCE, 0xCF): return 1
+    if op in (0xC0, 0xC4, 0xCC, 0xCE, 0xCF): return 1
     if op == 0xC5: return 3
     if op in (0xC6, 0xC7, 0xCA, 0xCB): return 2
     if op >> 3 == 0b11100: return 2
@@ -223,16 +223,15 @@ class Model:
                 if self.calling: self.take_over(t); self.ready |= bit
                 th.pc = ipc; return 'stall'
             self.count(th)
-        elif op in (0xCC, 0xCD):                        # STORE / STOREA
-            v = self.read((th.base + o[0]) & 255)
+        elif op in (0xCC, 0xCD):                        # STORE / LDA (R14)+
+            if op == 0xCC: v = self.read((th.base + o[0]) & 255)
             p = th.r[15] << 8 | th.r[14]; self.ramacc += 2
             if p < 0x200:                               # the context area
                 self.fail(bit); return 'save'
-            self.ram[p] = v
+            if op == 0xCC: self.ram[p] = v
+            else: th.acc = self.ram[p]
             self.ramacc += 3 if th.r[14] == 0xFF else 2
             p = (p + 1) & 0xFFFF; th.r[14] = p & 255; th.r[15] = p >> 8
-            if op == 0xCD:
-                s = th.acc + v + th.c; th.c = s > 255; th.acc = s & 255
             self.count(th)
         elif op == 0xFF:
             if self.calling: return 'save'              # a call's end: the thread waits on

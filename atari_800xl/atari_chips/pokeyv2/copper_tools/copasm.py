@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""copasm.py - an assembler for the PokeyMAX copper (sample/copper_spec.md v0.11). See copasm.md.
+"""copasm.py - an assembler for the PokeyMAX copper (sample/copper_spec.md v0.12). See copasm.md.
 
   python3 copasm.py prog.cop -o prog.bin [-l prog.lst] [-s prog.inc] [-I DIR] [-D NAME=VALUE]
 
@@ -14,15 +14,16 @@ import sys, os, re, argparse
 #   Rn                     one byte, 0-15
 #   addr                   two bytes, low first
 #   TICK                   the word itself, no byte
+#   (R14)+                 the same, where R14 can be a name for it
 OPCODES = [
     ('MOVE', 'reg6,byte', 0x00), ('WAIT', 'count6', 0x40), ('REF', 'addr,count6', 0x80),
     ('BASE', 'byte', 0xC0), ('LOCK', '', 0xC1), ('UNLOCK', '', 0xC2), ('WAITL', 'count8', 0xC4),
     ('REFL', 'addr,count8', 0xC5), ('JUMP', 'addr', 0xC6), ('CALL', 'addr', 0xC7), ('RET', '', 0xC8),
     ('WAITBIT', 'reg,byte', 0xCA), ('WAITCLR', 'reg,byte', 0xCB),
-    ('STORE', 'reg', 0xCC), ('STOREA', 'reg', 0xCD), ('INC', 'Rn', 0xCE), ('RSUB', 'Rn', 0xCF),
+    ('STORE', 'reg', 0xCC), ('INC', 'Rn', 0xCE), ('RSUB', 'Rn', 0xCF),
     ('SIGNAL', 'thread', 0xD0), ('FORK', 'thread,addr', 0xE0), ('KILL', 'thread', 0xE8),
     ('MOVA', 'reg', 0xF0), ('STA', 'Rn', 0xF1),
-    ('LDA', '#byte', 0xF2), ('LDA', 'Rn', 0xF3), ('LDA', 'TICK', 0xFE),
+    ('LDA', '#byte', 0xF2), ('LDA', 'Rn', 0xF3), ('LDA', 'TICK', 0xFE), ('LDA', '(R14)+', 0xCD),
     ('ADD', '#byte', 0xF4), ('ADD', 'Rn', 0xF5), ('SUB', '#byte', 0xF6), ('SUB', 'Rn', 0xF7),
     ('LDT', 'addr', 0xF8), ('LDT', 'addr,Rn', 0xD8),
     ('JZ', 'addr', 0xF9), ('JZ', 'addr,Rn', 0xD9), ('JNZ', 'addr', 0xFA), ('JNZ', 'addr,Rn', 0xDA),
@@ -211,7 +212,7 @@ class Assembler:
         out = [code]
         for kind, op in zip(kinds, ops):
             if kind == 'Rn': out.append(int(self.register(op))); continue
-            if kind == 'TICK': continue
+            if kind in ('TICK', '(R14)+'): continue
             v = self.value(op.lstrip('#'), *RANGES[kind], what=kind.strip('#0123456789'))
             if kind.startswith('count'): v -= 1
             if kind in ('reg6', 'count6', 'thread'): out[0] |= v
@@ -221,6 +222,8 @@ class Assembler:
 
     def fits(self, kind, op):
         if op.upper() == 'TICK' or kind == 'TICK': return op.upper() == kind
+        m = re.fullmatch(r'\(\s*(\S+?)\s*\)\s*\+', op)
+        if m or kind == '(R14)+': return kind == '(R14)+' and m is not None and self.register(m.group(1)) == 14
         if self.register(op) is not None or kind == 'Rn': return kind == 'Rn' and self.register(op) is not None
         return op.startswith('#') == kind.startswith('#')
 

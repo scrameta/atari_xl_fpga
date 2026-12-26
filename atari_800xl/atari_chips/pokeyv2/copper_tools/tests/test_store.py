@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_store.py - STORE and STOREA in the copper model: the same programs and
+"""test_store.py - STORE and LDA (R14)+ in the copper model: the same programs and
 results as the VHDL's test (tb_sio_fifo/tb_copper_store.vhd)."""
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -12,8 +12,9 @@ SERIN = 0x0D
 def pat(i): return (i * 37 + 11) & 255
 
 
-def run(org, pointer, text):
-    """assemble text at org, after setting R15:R14 to pointer, run it on thread 0 -> (model, SERIN reads)"""
+def run(org, pointer, text, data={}):
+    """assemble text at org, after setting R15:R14 to pointer, run it on thread 0 -> (model, SERIN reads);
+    data: {address: byte} to put in the RAM"""
     code = assemble(text="""
 SERIN   = $0D
         .org ORG
@@ -24,6 +25,7 @@ SERIN   = $0D
 """ + text, defines={'ORG': org, 'POINTER': pointer}).code
     ram = bytearray(65536); ram[org:org + len(code)] = code
     ram[0x3000] = 0xAA
+    for a, v in data.items(): ram[a] = v
     m = Model(ram); n = [0]
     def serin():
         n[0] += 1
@@ -34,25 +36,64 @@ SERIN   = $0D
     return m, n[0]
 
 
-def test_storea():
-    """40 STOREAs across a page boundary, and SIO's checksum"""
+def test_checksum():
+    """40 STOREs across a page boundary, then SIO's checksum in a second pass (copper_spec.md section 3.3)"""
     m, n = run(0x1000, 0x20F0, """
         LDA #40
         STA R0
+recv:   STORE SERIN
+        DJNZ recv, R0
+        LDA #<POINTER           ; back to the start of the block
+        STA R14
+        LDA #>POINTER
+        STA R15
+        LDA #40
+        STA R0
         LDA #0
-        ADD #0                  ; clears C
-loop:   STOREA SERIN
-        DJNZ loop, R0
         STA R1
+sum:    LDA (R14)+
+        ADD R1
+        JNC @skip
+        ADD #1                  ; end-around carry
+@skip:  STA R1
+        DJNZ sum, R0
         STOP
 """)
-    acc = c = 0
-    for i in range(40):
-        s = acc + pat(i) + c; acc = s & 255; c = s >> 8
+    data = bytes(pat(i) for i in range(40)); s = sum(data)
+    while s > 255: s = (s & 255) + (s >> 8)
     assert n == 40 and m.err == 0
-    assert m.ram[0x20F0:0x2119] == bytes(pat(i) for i in range(40)) + b'\0'
-    assert m.th[0].r[1] == acc and m.th[0].c == bool(c)
+    assert m.ram[0x20F0:0x2119] == data + b'\0'
+    assert m.th[0].r[1] == s
     assert (m.th[0].r[15], m.th[0].r[14]) == (0x21, 0x18)
+
+
+def test_load():
+    """LDA (R14)+: the byte, C kept both ways, the pointer's carry, and nothing written to the RAM"""
+    m, n = run(0x1400, 0x30FF, """
+        SUB #$FF                ; C = 1 (ACC is $30)
+        LDA (R14)+
+        STA R2
+        LDA #0
+        JNC bad
+        ADD #0                  ; C = 0
+        LDA (R14)+
+        STA R3
+        JC bad
+        STOP
+bad:    RET                     ; an error
+""", {0x30FF: 0x5A, 0x3100: 0xC3})
+    assert m.err == 0 and n == 0 and m.th[0].r[2:4] == [0x5A, 0xC3]
+    assert (m.th[0].r[15], m.th[0].r[14]) == (0x31, 0x01) and m.ram[0x30FF:0x3102] == b'\x5A\xC3\0'
+
+
+def test_load_errors():
+    """LDA (R14)+ in the context area, and past $FFFF, stops the thread; ACC and the pointer stay"""
+    m, n = run(0x1500, 0x01FF, "LDA #7\n LDA (R14)+\n STOP")
+    assert m.err == 1 and m.th[0].acc == 7 and m.th[0].r[14] == 0xFF
+    m, n = run(0x1600, 0x0200, "LDA (R14)+\n STOP", {0x200: 0x77})
+    assert m.err == 0 and m.th[0].acc == 0x77
+    m, n = run(0x1700, 0xFFFF, "LDA (R14)+\n LDA (R14)+\n STOP", {0xFFFF: 0x66})
+    assert m.err == 1 and m.th[0].acc == 0x66 and (m.th[0].r[15], m.th[0].r[14]) == (0, 0)
 
 
 def test_context():
