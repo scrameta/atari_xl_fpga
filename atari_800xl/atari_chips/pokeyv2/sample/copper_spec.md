@@ -352,16 +352,16 @@ The next ones went through GHDL's Verilog output, which gives other totals, so v
 ## 11. Tools and tests
 
 - **Models and converters:**
-  - `AMY/players/amy_players_src/copper/copper.py`: a Python model of the instruction set and scheduler, with its tests beside it (`test_store.py` for `STORE`/`STOREA`);
+  - `copper_tools/copper.py`: a Python model of the instruction set and scheduler, with its tests in `tests/` (`test_store.py` for `STORE`/`STOREA`);
   - `copasm.py`, beside it: an assembler for this spec's syntax. `copasm.md` describes it;
-  - `amycop.cop`, the generic AMY note engine: commented source, and the example to start from;
+  - `AMY/players/note_engine/src/amycop.cop`, the generic AMY note engine: commented source, and the example to start from;
   - `mkcopper.py` (not in this repo): register log → threads → nested-`REF` compression → binary plus a 6502 loader.
 - `tb_sio_fifo/tb_copper_store.vhd` (GHDL; `tb_sio_fifo/run.sh`) tests `STORE`/`STOREA`:
   - 40 `STOREA`s across a page boundary, with the checksum and the final pointer checked;
   - the context-area error, also for a pointer that wraps past `$FFFF`;
   - a protected register storing 0.
 - `tb_sio_fifo/tb_copper_call.vhd` tests the call: a program with state in its stack, `REF` count, base, ACC and C makes the same writes in the same ticks with calls as without, at each clock around a tick. It also covers freezing, stopped threads, entries that take over, `FORK`s and starts of other threads during a call, and `CKILL`. `test_call.py` runs the same programs in the model.
-- `test_vib.py`, beside `copper.py`, tests the AMY players' vibrato call.
+- `AMY/players/note_engine/tests/test_vib.py` tests the AMY players' vibrato call.
 - `tb_sio_fifo/tb_copper_tick.vhd` tests the tick periods and `LDA TICK`.
 - `tb_sio_fifo/tb_copper_alu.vhd` tests the arithmetic: each result and carry, with edge values and pseudo-random ones. `test_alu.py` does the same in the model.
 - **To do:** an assembler for hand-written programs (sound effects, SIO sequences), with `STORE`/`STOREA` and the FIFO registers.
