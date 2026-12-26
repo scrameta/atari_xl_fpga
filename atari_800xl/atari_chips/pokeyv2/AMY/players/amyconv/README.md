@@ -27,7 +27,6 @@ INDIVIDUAL output (voices 0 1 3 6 7 left, 0 2 4 5 6 right).
 - `tools/`: the converter, from a SAP or MOD to the player's event stream. The scripts named below are here.
 - `songs/`: what it converts: the SAP files from ASMA (`asma/`) and the module.
 - `tests/`: `copbench.py` and `latchbench.py`, see Checks.
-- `doc/`: notes from the move to the 8.192 MHz clock.
 
 ## The copper note engine
 

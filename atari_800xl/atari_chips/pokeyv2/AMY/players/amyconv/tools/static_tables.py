@@ -2,7 +2,7 @@
 engine: mkconv.py writes their engine words for copgen.py).
 
 No SAP files, py65, or ca65 needed: this module only generates the static
-front section of convdata.inc from source instrument definitions.
+front section of convset.inc from source instrument definitions.
 """
 import math
 import instruments as I

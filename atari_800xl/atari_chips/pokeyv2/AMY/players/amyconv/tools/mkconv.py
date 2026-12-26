@@ -50,4 +50,4 @@ def main(out):
     return stats
 
 if __name__ == '__main__':
-    print(main(sys.argv[1] if len(sys.argv) > 1 else 'convdata.inc'))
+    print(main(sys.argv[1] if len(sys.argv) > 1 else 'convset.inc'))
