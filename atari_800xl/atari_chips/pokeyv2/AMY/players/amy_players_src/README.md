@@ -19,7 +19,7 @@ with 2.19-1 throughout.
 | `players/amybox` | AMY Music Box | `make` (`make check`) |
 | `conv/amyconv` | the POKEY/MOD conversions, four sets | `./build.sh`; `python3 copbench.py N [secs]` checks set N |
 | `players/common/cop.h` | the C copper driver (held event, combined entries) | |
-| `copper` | `amycop.py` (the copper note engine), `copgen.py` (image, XEX loader segment, `.h`/`.inc`), `copper.py` (the copper model and assembler), `copsim.py` (replays a player log through the copper and AMY models, against the engine version), `test_store.py`, `test_call.py` and `test_alu.py` (test `STORE`/`STOREA`, calls and `LDA TICK`, and the arithmetic in the model), `test_vib.py` (a vibrato call during a voice's retriggers or release changes none of its other writes), `tools/` (the engine and AMY models) | |
+| `copper` | `amycop.cop` and `amyvoice.cop` (the copper note engine, commented assembly source), `copasm.py` (the assembler; [copasm.md](copper/copasm.md) describes it), `example/` (instruments to assemble it with by hand), `amycop.py` (assembles it with a player's instruments), `copgen.py` (image, XEX loader segment, `.h`/`.inc`, listing), `copper.py` (the copper model), `copsim.py` (replays a player log through the copper and AMY models, against the engine version), `test_copasm.py` (tests the assembler), `test_store.py`, `test_call.py` and `test_alu.py` (test `STORE`/`STOREA`, calls and `LDA TICK`, and the arithmetic in the model), `test_vib.py` (a vibrato call during a voice's retriggers or release changes none of its other writes), `tools/` (the engine and AMY models) | |
 | `conv/asma` | the eight SAP files the conversion sets need, from ASMA | |
 
 Needs cc65 on PATH (`CC65_HOME` for amyconv's ld65 config), Python 3 with py65 and numpy, and a C

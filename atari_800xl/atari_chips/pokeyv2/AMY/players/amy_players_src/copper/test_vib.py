@@ -5,7 +5,7 @@ write. No tune of the players has both vibrato and retriggers, so their checks d
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from copper import Model
-from amycop import CopperAmy, STUBS
+from amycop import CopperAmy
 
 HPV, V = 8, 3
 REL, DROP, ATK, DEC, SUS = 0xE0, 5, 0x68, 0xF0, 40

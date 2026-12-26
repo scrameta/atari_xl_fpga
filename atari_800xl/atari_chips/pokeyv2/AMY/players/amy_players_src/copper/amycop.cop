@@ -1,0 +1,290 @@
+; amycop.cop - the AMY note engine: plays notes on the AMY chip from the PokeyMAX copper.
+;
+; The 6502 says "voice 3, note 60, level 200"; this program turns that into the 10 to 50 AMY
+; commands that a note needs, and later into the retriggers and the release. The drum machine, the
+; AMY Music Box and amyconv all use it, each with its own instruments.
+;
+; Assemble it with copasm.py (copasm.md describes the syntax). The instruments come from the include
+; file instruments.cop, which copgen.py writes for each player. An example set is in example/:
+;
+;     python3 copasm.py -I example amycop.cop -o amycop.bin -l amycop.lst
+;
+; New to the copper? sample/copper_spec.md describes it, and these are the ideas used here:
+;   - 8 threads run side by side. Here, thread v plays AMY voice v.
+;   - Each thread has an accumulator (ACC), a carry (C) and 16 byte registers, R0 to R15. They keep
+;     their values when the program stops, so the next start finds what the last one left.
+;   - The 6502 starts a thread at an address, with up to 8 parameters, which arrive in R0 to R7.
+;   - MOVE and MOVA write a chip register: the operand is added to the thread's register base,
+;     which is $C0 (AMY, $D2C0) here.
+;   - WAIT n sleeps for n ticks. The players set the tick to 1 ms.
+;
+; What the 6502 sends (cop.h does it from C, amyconv.s in assembly). `i` is an instrument:
+;
+;   entry      parameters                              what it does
+;   vinit      R0 = first harmonic, R1 = voice         once per voice, before anything else
+;   sel    i   -                                       silences the voice and sets instrument i
+;   on     i   R0 = note, R1 = level, R2 = harmonics   note on
+;   off    i   -                                       note off
+;   cut        -                                       silences the voice at once
+;   vib        R0, R1 = frequency, low and high        jumps to a frequency (vibrato, slides)
+;
+; and two events in one start, as they often come together:
+;   selon  i   as on                                   select, then note on
+;   onoff  i   as on                                   note on, then note off
+;   offon  i   as on                                   note off, then note on
+;   on2    i   as on, and R3 = note 2, R4 = level 2    note on, then a second one (legato)
+;
+; vib is a call (CSTART bit 7), so a waiting thread carries on afterwards. The others are plain
+; starts: they replace what the thread was doing, such as the last note's retriggers.
+
+; ---------------------------------------------------------------- AMY
+; An AMY command takes its operands from A, B and C, and runs when CMD is written.
+
+CMD       = 0             ; register offsets from the thread's base ($C0)
+A         = 1
+B         = 2
+C         = 3
+
+AMY_FREQ  = $08           ; + voice:    glide to frequency B:C at slope A (A = 0: jump)
+AMY_TYPE  = $10           ; + voice:    voice type A (0 harmonics, 1-3 noise)
+AMY_AMPL  = $40           ; + harmonic: go to amplitude C at slope A (A = 0: jump)
+; Rev C extensions, only while the 6502 has unlocked them. B bit 7 also makes a slope proportional.
+AMY_ATTEN = $34           ; voice A:    attenuation C
+AMY_DETUN = $35           ; harmonic A: detune C
+AMY_DIFFU = $36           ; harmonic A: diffusion C
+
+; ---------------------------------------------------------------- the thread's registers
+; Parameters. A vib call overwrites R0 and R1, even while a note's program is in a WAIT.
+NOTE      = R0            ; 0-127, in semitones
+LEVEL     = R1            ; 0-255, in quarter dB
+BAND      = R2            ; how many harmonics may sound (those above are too high for AMY)
+NOTE2     = R3            ; on2 only
+LEVEL2    = R4
+
+; Working values. Some registers do two jobs, at different times.
+COUNT     = R3            ; retriggers left
+STEPS     = R4            ; 8 ms steps left until the next retrigger
+RISING    = R5            ; 1: this note is clearly louder than what still sounds
+TEMP      = R6
+K         = R7            ; the harmonic, 0 up
+IX        = R8            ; its place in the per-harmonic tables: INST + K
+TEMP2     = R9
+LOOPS     = R9            ; harmonics left in a loop
+
+; The voice's state, kept from one start to the next.
+INST      = R10           ; instrument x HPV: its row in the tables
+HBASE     = R11           ; the voice's first harmonic in AMY, 0-63
+VOICE     = R12
+CEILING   = R13           ; about how loud the voice still is
+LASTNOTE  = R14
+RELEASED  = R15           ; 1: the last note was released, so the next one isn't legato
+
+; ---------------------------------------------------------------- memory
+STUBS     = $E000         ; the entries, four pages
+STUBS_PLAIN = STUBS + $200          ; the ones that don't use Rev C
+TABLES    = $E400         ; then the tables, and the code after them
+
+          .org TABLES
+
+; Note -> AMY frequency, which has 13 bits and counts 1/64 semitones. LDT reads a byte with an 8-bit index, so
+; there's a table for each half. freq_hi_prop is freq_hi with bit 7 (proportional) set.
+; PITCH0, the frequency of note 0, comes from instruments.cop.
+freq_lo:
+          .repeat 128, N
+          .byte <(PITCH0 + N * 64)
+          .endrepeat
+freq_hi:
+          .repeat 128, N
+          .byte >((PITCH0 + N * 64) & $1FFF)
+          .endrepeat
+freq_hi_prop:
+          .repeat 128, N
+          .byte >((PITCH0 + N * 64) & $1FFF) | $80
+          .endrepeat
+
+; The instruments. The file sets PITCH0, HPV (harmonics per voice, 8 or 16) and NINST (how many
+; instruments), and has these tables. Levels are in quarter dB, slopes in AMY's format.
+;
+; One byte per instrument and harmonic, indexed by IX:
+;   h_offset     this much below the note's level (255: not used)
+;   h_attack     slope to the peak
+;   h_decay      slope from there to the sustain level
+;   h_sustain    h_offset + how far the sustain level is below the peak (255 at most)
+;   h_attack_b   $80: proportional attack           (this and the rest: Rev C extensions only)
+;   h_decay_b    $80: proportional decay
+;   h_detune, h_diffusion
+;
+; One byte per instrument, indexed by INST:
+;   i_release    release slope
+;   i_decays     1: the harmonics decay after the attack
+;   i_drop       release: how far CEILING falls every 8 ms
+;   i_glide_up, i_glide_down        legato: slope to a higher note, or a lower one
+;   i_type, i_atten                 voice type and attenuation       (Rev C from here on)
+;   i_has_bend, i_bend_lo, i_bend_hi, i_bend_rate      pitch bend at the start of a note: from
+;                                   this far off (signed, 16 bits), at this rate
+;   i_retrigs, i_period             retriggers, and (8 ms steps between them) - 1
+          .include "instruments.cop"
+code:
+
+; ---------------------------------------------------------------- the entries
+; CSTART needs an address. A page has room for every single event of every instrument, so the
+; 6502 changes CADDRL for each start, but seldom CADDRH. Each entry is 5 bytes, so instrument i's
+; is at (instrument 0's) + 5 i. amycop.py makes the 6502's list of entries from the e_ labels.
+;
+; There are two sets, because the code exists twice: `revc` uses AMY's Rev C extensions, `plain`
+; doesn't. The 6502 picks a set by the page. The code expects INST in ACC.
+
+ENTRY_SIZE = 5            ; LDA # is 2 bytes, JUMP is 3
+
+          .macro ENTRIES target
+          .repeat NINST, I
+          LDA  #I * HPV
+          JUMP target
+          .endrepeat
+          .endmacro
+
+          .org STUBS              ; Rev C on: single events
+e_vinit:  JUMP vinit
+e_cut:    JUMP cut
+e_vib:    JUMP vib
+e_sel:    ENTRIES revc::sel
+e_on:     ENTRIES revc::on
+e_off:    ENTRIES revc::off
+          .assert * <= STUBS + $100, "too many instruments for a page of entries"
+
+          .org STUBS + $100       ; Rev C on: two events
+e_selon:  ENTRIES revc::selon
+e_onoff:  ENTRIES revc::onoff
+e_on2:    ENTRIES revc::on2
+e_offon:  ENTRIES revc::offon
+          .assert * <= STUBS + $200, "too many instruments for a page of entries"
+
+          .org STUBS_PLAIN        ; Rev C off: the same two pages, at the same offsets
+          JUMP vinit
+          JUMP cut
+          JUMP vib
+          ENTRIES plain::sel
+          ENTRIES plain::on
+          ENTRIES plain::off
+
+          .org STUBS_PLAIN + $100
+          ENTRIES plain::selon
+          ENTRIES plain::onoff
+          ENTRIES plain::on2
+          ENTRIES plain::offon
+
+; ---------------------------------------------------------------- macros
+; Threads take turns, and share AMY's A, B and C. So every command goes between LOCK and UNLOCK,
+; which keep other threads out. There's no need to check that AMY is ready: a write waits by itself
+; while AMY's queue is full.
+
+          .macro SEND_AMPL        ; the amplitude command, for harmonic K
+          LDA  HBASE
+          ADD  K
+          ADD  #AMY_AMPL
+          MOVA CMD
+          .endmacro
+
+          .macro SEND_FREQ        ; the frequency command
+          LDA  VOICE
+          ADD  #AMY_FREQ
+          MOVA CMD
+          .endmacro
+
+; A loop over the voice's harmonics:   EACH_HARMONIC / @loop: ... / NEXT_HARMONIC @loop
+; K and IX count up. LOOPS counts down, because DJNZ does that and the jump in one instruction.
+          .macro EACH_HARMONIC
+          LDA  #0
+          STA  K
+          LDA  #HPV
+          STA  LOOPS
+          LDA  INST
+          STA  IX
+          .endmacro
+
+          .macro NEXT_HARMONIC loop
+          INC  IX
+          INC  K
+          DJNZ loop, LOOPS
+          .endmacro
+
+; Send harmonic K to 0 at the release slope. REVC is set where the macro is used (amyvoice.cop).
+          .macro RELEASE_HARMONIC
+          LOCK
+          LDT  i_release, INST
+          MOVA A
+          .if REVC
+          MOVE B, 0
+          .endif
+          MOVE C, 0
+          SEND_AMPL
+          UNLOCK
+          .endmacro
+
+; ---------------------------------------------------------------- code for both sets
+          .org code
+
+; RISING = 1 if LEVEL >= CEILING + 8 (2 dB): the note is clearly louder than what still sounds, so
+; it gets a real attack. Otherwise it goes straight to its level.
+get_rising:
+          LDA  CEILING
+          ADD  #8
+          JC   @no                ; past 255: no level is that high
+          RSUB LEVEL              ; ACC = LEVEL - ACC, and C = 1 if that is below 0
+          JC   @no
+          LDA  #1
+          STA  RISING
+          RET
+@no:      LDA  #0
+          STA  RISING
+          RET
+
+; Set up a voice. A thread can't find out its own number, so the 6502 passes it in, once.
+vinit:    LDA  R0
+          STA  HBASE
+          LDA  R1
+          STA  VOICE
+          LDA  #0
+          STA  CEILING
+          STA  LASTNOTE
+          LDA  #1
+          STA  RELEASED
+          STOP
+
+; Every harmonic jumps to 0.
+cut:      EACH_HARMONIC
+@loop:    LOCK
+          MOVE A, 0
+          MOVE B, 0
+          MOVE C, 0
+          SEND_AMPL
+          UNLOCK
+          NEXT_HARMONIC @loop
+          STOP
+
+; Jump to a frequency. The 6502 calls this, and it uses only R0 and R1 (and VOICE), so the program
+; that the thread is waiting in doesn't notice.
+vib:      LOCK
+          MOVE A, 0
+          LDA  R1
+          MOVA B
+          LDA  R0
+          MOVA C
+          SEND_FREQ
+          UNLOCK
+          STOP
+
+; ---------------------------------------------------------------- the notes, in two versions
+; amyvoice.cop is assembled twice. The scopes keep the two sets of labels apart.
+          .scope revc
+REVC      = 1
+          .include "amyvoice.cop"
+          .endscope
+
+          .scope plain
+REVC      = 0
+          .include "amyvoice.cop"
+          .endscope
+
+; The end of the line for a thread with nothing more to do.
+finished: STOP

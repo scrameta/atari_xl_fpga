@@ -20,7 +20,7 @@ kitdump: amy_drums.c amy_host.c amy_io.h
 kit.json: kitdump
 	./kitdump > $@
 
-copper_kit.h copper_kit.xex copper_kit.bin: kit.json $(COPPER)/copgen.py $(COPPER)/amycop.py
+copper_kit.h copper_kit.xex copper_kit.bin: kit.json $(COPPER)/copgen.py $(COPPER)/amycop.py $(COPPER)/amycop.cop $(COPPER)/amyvoice.cop $(COPPER)/copasm.py
 	python3 $(COPPER)/copgen.py kit.json copper_kit
 
 player.xex: amy_drums.c amy_io.h copper_kit.h $(COMMON)/cop.h
