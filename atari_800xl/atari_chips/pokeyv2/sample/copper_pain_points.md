@@ -32,7 +32,7 @@ core-clock RAM):
 
 - **amyconv:** typically 200 µs or more between two starts to the same voice, and never under 120 µs
   in the first minute of each tune. None of the nine tunes ever waits, vibrato included, even in
-  the build that doesn't merge events (`NOMERGE`). `latchbench.py`, next to the player, repeats this.
+  the build that doesn't merge events (`NOMERGE`). `latchbench.py`, in the player's `tests/`, repeats this.
 - **Drum machine and Music Box:** their driver, `cop.h`, takes at least 270 µs between two starts, even
   called back to back. With each player's instruments, a select, an on and an off sent as separate
   starts to one voice never waited. The whole players weren't run this way.
