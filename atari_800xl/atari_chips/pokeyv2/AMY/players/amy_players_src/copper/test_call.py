@@ -3,42 +3,83 @@
 results as the VHDL's tests (tb_sio_fifo/tb_copper_call.vhd, tb_copper_tick.vhd)."""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from copper import Model, Asm
+from copper import Model
+from copasm import assemble
 
 
-def looper(a):                      # base $A0; keeps something in all of its state
-    a.lda(0xF0); a.add(0x20); a.ref('in', 3); a.mova(3); a.jnc('bad'); a.move(4, 0x44); a.stop()
-    a.label('bad'); a.move(5, 0x55); a.stop()
-    a.label('in'); a.mova(0); a.ref('in2', 2); a.move(2, 0x22)
-    a.label('in2'); a.wait(2); a.mova(1)
+PROGS = assemble(text="""
+        .org $1000
+looper: LDA #$F0                ; base $A0; keeps something in all of its state
+        ADD #$20
+        REF in, 3
+        MOVA 3
+        JNC bad
+        MOVE 4, $44
+        STOP
+bad:    MOVE 5, $55
+        STOP
+in:     MOVA 0
+        REF in2, 2
+        MOVE 2, $22
+in2:    WAIT 2
+        MOVA 1
 
+        .org $1100
+vib:    JC set2                 ; 19 writes and more than 16 instructions; changes ACC and C
+        LDA R0
+        MOVA 1
+        ADD #$FF
+        SUB #$FF
+        LDA #0
+        CALL set2
+        REF many, 17
+        STOP
+set2:   MOVE 2, $77
+        RET
+many:   .repeat 17, I
+        MOVE 3, I
+        .endrepeat
 
-def vib(a):                         # 19 writes and more than 16 instructions; changes ACC and C
-    a.jc('sub'); a.ldr(0); a.mova(1); a.add(0xFF); a.sub(0xFF); a.lda(0); a.call('sub'); a.ref('many', 17); a.stop()
-    a.label('sub'); a.move(2, 0x77); a.ret()
-    a.label('many')
-    for i in range(17): a.move(3, i)
+        .org $1300
+taker:  MOVE 0, $51
+        WAIT 2
+        MOVE 1, $52
+        STOP
 
+        .org $1400
+forker: FORK 1, taker
 
-def taker(a): a.move(0, 0x51); a.wait(2); a.move(1, 0x52); a.stop()
-def waiter(a): a.wait(64); a.move(0, 0x71); a.stop()
-def forker(a): a.fork(1, 0x1300)
-def forkvib(a): a.fork(1, 0x1100)
-def fork3(a): a.fork(3, 0x1300); a.stop()
-def staller(a): a.move(0, 0x61); a.waitclr(1, 1); a.move(2, 0x63); a.stop()
+        .org $1500
+staller:
+        MOVE 0, $61
+        WAITCLR 1, 1
+        MOVE 2, $63
+        STOP
 
+        .org $1600
+forkvib:
+        FORK 1, vib
 
-def ticker(a): a.label('t'); a.ldtick(); a.mova(0); a.wait(1); a.jump('t')
+        .org $1700
+waiter: WAIT 64
+        MOVE 0, $71
+        STOP
 
+        .org $1800
+ticker: LDA TICK
+        MOVA 0
+        WAIT 1
+        JUMP ticker
 
-PROGS = {0x1000: looper, 0x1100: vib, 0x1300: taker, 0x1400: forker, 0x1500: staller,
-         0x1600: forkvib, 0x1700: waiter, 0x1800: ticker, 0x1900: fork3}
+        .org $1900
+fork3:  FORK 3, taker
+        STOP
+""")
 
 
 def run(events, ticks):
     ram = bytearray(65536)
-    for org, build in PROGS.items():
-        a = Asm(org); build(a); code = a.bytes(); ram[org:org + len(code)] = code
+    ram[PROGS.org:PROGS.org + len(PROGS.code)] = PROGS.code
     m = Model(ram)
     return m, m.run(events, ticks)
 

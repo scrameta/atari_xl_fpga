@@ -13,7 +13,7 @@ all: amybox.xex
 inst.h inst_words.json: mkinst.py
 	python3 mkinst.py > /dev/null
 
-copper_box.h copper_box.xex copper_box.bin: inst_words.json $(COPPER)/copgen.py $(COPPER)/amycop.py
+copper_box.h copper_box.xex copper_box.bin: inst_words.json $(COPPER)/copgen.py $(COPPER)/amycop.py $(COPPER)/amycop.cop $(COPPER)/amyvoice.cop $(COPPER)/copasm.py
 	python3 $(COPPER)/copgen.py inst_words.json copper_box
 
 player.xex: amybox.c songs.h inst.h copper_box.h $(COMMON)/cop.h

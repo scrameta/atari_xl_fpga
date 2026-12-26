@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""copper.py - behavioural model of the PokeyMAX copper (copper_spec.md v0.11), and a small
-assembler. The model follows copper.vhd's scheduling (round robin, 16-instruction
+"""copper.py - behavioural model of the PokeyMAX copper (copper_spec.md v0.11); copasm.py is
+the assembler. The model follows copper.vhd's scheduling (round robin, 16-instruction
 slices, tail calls, starts served between instructions), so the two give the same register
 writes in the same order.
 
@@ -369,63 +369,3 @@ class Model:
                 elif e[0] == 'ctrl': self.ctrl(e[1])
             self.run_pass()
         return self.writes
-
-
-class Asm:
-    """tiny assembler: a.label('x'); a.move(r, v); a.ref('x', n) ... a.bytes() at the end"""
-    def __init__(self, org):
-        self.org = org; self.b = []; self.labels = {}; self.fix = []
-
-    def here(self): return self.org + len(self.b)
-    def label(self, name): self.labels[name] = self.here()
-    def _addr(self, x, at=1):
-        """an address operand, `at` bytes into the instruction being added"""
-        if isinstance(x, str):
-            self.fix.append((len(self.b) + at, x)); return [0, 0]
-        return [x & 255, x >> 8]
-    def move(self, r, v): self.b += [r & 63, v & 255]
-    def wait(self, n): assert 1 <= n <= 64; self.b += [0x40 | (n - 1)]
-    def waitl(self, n): assert 1 <= n <= 256; self.b += [0xC4, n - 1]
-    def ref(self, x, n): assert 1 <= n <= 64; self.b += [0x80 | (n - 1)] + self._addr(x)
-    def refl(self, x, n): assert 1 <= n <= 256; self.b += [0xC5] + self._addr(x) + [n - 1]
-    def base(self, b): self.b += [0xC0, b]
-    def jump(self, x): self.b += [0xC6] + self._addr(x)
-    def call(self, x): self.b += [0xC7] + self._addr(x)
-    def ret(self): self.b += [0xC8]
-    def waitbit(self, r, m): self.b += [0xCA, r, m]
-    def waitclr(self, r, m): self.b += [0xCB, r, m]
-    def store(self, r): self.b += [0xCC, r]
-    def storea(self, r): self.b += [0xCD, r]
-    def signal(self, s): self.b += [0xD0 | s]
-    def fork(self, t, x): self.b += [0xE0 | t] + self._addr(x)
-    def kill(self, t): self.b += [0xE8 | t]
-    def stop(self): self.b += [0xFF]
-    # copper++
-    def lock(self): self.b += [0xC1]
-    def unlock(self): self.b += [0xC2]
-    def mova(self, r): self.b += [0xF0, r & 255]
-    def sta(self, n): self.b += [0xF1, n]
-    def lda(self, v): self.b += [0xF2, v & 255]
-    def ldr(self, n): self.b += [0xF3, n]
-    def ldtick(self): self.b += [0xFE]
-    def add(self, v): self.b += [0xF4, v & 255]
-    def addr(self, n): self.b += [0xF5, n]
-    def sub(self, v): self.b += [0xF6, v & 255]
-    def subr(self, n): self.b += [0xF7, n]
-    def rsubr(self, n): self.b += [0xCF, n]
-    def inc(self, n): self.b += [0xCE, n]
-    def ldt(self, x, n=None): self._opt(0xF8, x, n)
-    def jz(self, x, n=None): self._opt(0xF9, x, n)
-    def jnz(self, x, n=None): self._opt(0xFA, x, n)
-    def _opt(self, op, x, n):
-        """LDT, JZ, JNZ: on ACC, or with n on Rn (which goes to ACC)"""
-        if n is None: self.b += [op] + self._addr(x)
-        else: self.b += [op & 0xDF] + self._addr(x) + [n]
-    def jc(self, x): self.b += [0xFB] + self._addr(x)
-    def jnc(self, x): self.b += [0xFC] + self._addr(x)
-    def djnz(self, x, n): self.b += [0xFD] + self._addr(x) + [n]
-    def raw(self, *x): self.b += list(x)
-    def bytes(self):
-        for i, name in self.fix:
-            a = self.labels[name]; self.b[i] = a & 255; self.b[i + 1] = a >> 8
-        return bytes(self.b)

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""test_store.py - STORE and STOREA in the copper model and assembler: the same programs and
+"""test_store.py - STORE and STOREA in the copper model: the same programs and
 results as the VHDL's test (tb_sio_fifo/tb_copper_store.vhd)."""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from copper import Model, Asm
+from copper import Model
+from copasm import assemble
 
 SERIN = 0x0D
 
@@ -11,9 +12,16 @@ SERIN = 0x0D
 def pat(i): return (i * 37 + 11) & 255
 
 
-def run(org, build):
-    """assemble build(a) at org, run it on thread 0 -> (model, SERIN reads)"""
-    a = Asm(org); build(a); code = a.bytes()
+def run(org, pointer, text):
+    """assemble text at org, after setting R15:R14 to pointer, run it on thread 0 -> (model, SERIN reads)"""
+    code = assemble(text="""
+SERIN   = $0D
+        .org ORG
+        LDA #<POINTER
+        STA R14
+        LDA #>POINTER
+        STA R15
+""" + text, defines={'ORG': org, 'POINTER': pointer}).code
     ram = bytearray(65536); ram[org:org + len(code)] = code
     ram[0x3000] = 0xAA
     m = Model(ram); n = [0]
@@ -26,15 +34,18 @@ def run(org, build):
     return m, n[0]
 
 
-def ptr(a, p): a.lda(p & 255); a.sta(14); a.lda(p >> 8); a.sta(15)
-
-
 def test_storea():
     """40 STOREAs across a page boundary, and SIO's checksum"""
-    def prog(a):
-        ptr(a, 0x20F0); a.lda(40); a.sta(0); a.lda(0); a.add(0)
-        a.label('loop'); a.storea(SERIN); a.djnz('loop', 0); a.sta(1); a.stop()
-    m, n = run(0x1000, prog)
+    m, n = run(0x1000, 0x20F0, """
+        LDA #40
+        STA R0
+        LDA #0
+        ADD #0                  ; clears C
+loop:   STOREA SERIN
+        DJNZ loop, R0
+        STA R1
+        STOP
+""")
     acc = c = 0
     for i in range(40):
         s = acc + pat(i) + c; acc = s & 255; c = s >> 8
@@ -46,22 +57,19 @@ def test_storea():
 
 def test_context():
     """a pointer in the context area: the thread stops with an error, nothing is written"""
-    def prog(a): ptr(a, 0x0100); a.store(SERIN); a.stop()
-    m, n = run(0x1100, prog)
+    m, n = run(0x1100, 0x0100, "STORE SERIN\n STOP")
     assert m.err == 1 and not any(m.ram[:0x200])
 
 
 def test_wrap():
     """the top of the RAM is free; past $FFFF the pointer is in the context area"""
-    def prog(a): ptr(a, 0xFFFF); a.store(SERIN); a.store(SERIN); a.stop()
-    m, n = run(0x1300, prog)
+    m, n = run(0x1300, 0xFFFF, "STORE SERIN\n STORE SERIN\n STOP")
     assert m.err == 1 and m.ram[0xFFFF] == pat(0) and not any(m.ram[:0x200])
 
 
 def test_protected():
     """a register the copper may not read ($0C) stores 0"""
-    def prog(a): ptr(a, 0x3000); a.store(0x0C); a.stop()
-    m, n = run(0x1200, prog)
+    m, n = run(0x1200, 0x3000, "STORE $0C\n STOP")
     assert m.err == 0 and n == 0 and m.ram[0x3000] == 0 and m.th[0].r[14] == 1
 
 
