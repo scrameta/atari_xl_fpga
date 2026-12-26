@@ -225,7 +225,7 @@ Ten registers at the free end of the SAMPLE block:
 - **Run and freeze.** With run = 0, each thread stops at its next instruction outside a `LOCK`. `CCTRL` bit 5 reads 1 once run is 0 and no thread is loaded. At that point the 6502 may write the chips itself, without landing in the middle of a locked sequence. Setting run = 1 resumes every thread where it was.
 - **`STOPALL`** stops every thread, clears the error and signal flags, empties the start latch and resets the `CPARAM` count. Power-on does the same. Nothing in PokeyMAX sees an Atari reset, so software writes `STOPALL` before uploading or starting programs.
 
-**IRQ.** The copper uses the sample engine's IRQ registers, whose bits 4–7 were free. Bit 4 of SAMIRQEN (`$D291`) enables the copper IRQ. Bit 4 of SAMIRQACT (`$D292`) reads 1 while any signal flag is set, and writing 0 to that bit clears all the flags; `CSIG` says which `SIGNAL`s fired. So copper IRQs are handled exactly like end-of-sample IRQs. **[open]** Individual enables for the eight flags.
+**IRQ.** The copper uses the sample engine's IRQ registers, whose bits 4–7 were free. Bit 4 of SAMIRQEN (`$D291`) enables the copper IRQ. Bit 4 of SAMIRQACT (`$D292`) reads 1 while any signal flag is set and the IRQ is enabled. `CSIG` says which `SIGNAL`s fired. Unlike the end-of-sample bits it isn't latched: a handler reads `CSIG` and writes the same value back, which clears the flags it saw, and the IRQ ends when no flag is left. Another flag that is set after the read stays set and keeps the IRQ on. The same flag set again between the read and the write merges with the first, since a flag doesn't count, so clear the flags before doing the work they ask for. A `SIGNAL` in the clock of the write or later sets its flag again. Writing 0 to SAMIRQACT bit 4 clears all the flags at once, including any not yet read, so write 1 there when acknowledging a sample IRQ. **[open]** Individual enables for the eight flags.
 
 **Feature flags.** The configuration window is 32 bytes: writing `$3F` to CONFIG maps it into `$D210-$D22F`.
 
@@ -363,5 +363,6 @@ The next ones went through GHDL's Verilog output, which gives other totals, so v
 - `tb_sio_fifo/tb_copper_call.vhd` tests the call: a program with state in its stack, `REF` count, base, ACC and C makes the same writes in the same ticks with calls as without, at each clock around a tick. It also covers freezing, stopped threads, entries that take over, `FORK`s and starts of other threads during a call, and `CKILL`. `test_call.py` runs the same programs in the model.
 - `AMY/players/note_engine/tests/test_vib.py` tests the AMY players' vibrato call.
 - `tb_sio_fifo/tb_copper_tick.vhd` tests the tick periods and `LDA TICK`.
+- `tb_sio_fifo/tb_copper_sigirq.vhd` tests the signal IRQ through `sample/top.vhdl`: which writes end it, and a `SIGNAL` at each clock around a `CSIG` write.
 - `tb_sio_fifo/tb_copper_alu.vhd` tests the arithmetic: each result and carry, with edge values and pseudo-random ones. `test_alu.py` does the same in the model.
 - **To do:** an assembler for hand-written programs (sound effects, SIO sequences), with `STORE`/`STOREA` and the FIFO registers.
