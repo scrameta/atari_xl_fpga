@@ -396,6 +396,8 @@ BEGIN
 		irq_clear_n <= (others=>'1');
 		irq_en_next <= irq_en_reg;
 		irq_active_next <= (irq_active_reg or irq_trigger) and irq_en_reg and irq_clear_n;
+		-- bit 4 isn't latched: it follows the copper's signal flags, so it ends when the last is cleared
+		irq_active_next(4) <= irq_trigger(4) and irq_en_reg(4);
 	
 		adpcm_next <= adpcm_reg;
 
