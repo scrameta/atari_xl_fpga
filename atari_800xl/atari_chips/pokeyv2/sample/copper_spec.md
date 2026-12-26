@@ -1,4 +1,4 @@
-# PokeyMAX copper — spec v0.11
+# PokeyMAX copper — spec v0.12
 
 A small list processor in PokeyMAX's sample engine. It plays register-write programs from sample memory on a timer, so music, sound effects and I/O sequences cost the 6502 nothing per frame. In the spirit of the Amiga copper, it mostly moves values into registers and waits. With the copper++ instructions (an accumulator, 16 registers per thread, tables and branches), it also runs note engines for any chip from a few parameters per note.
 
@@ -6,12 +6,13 @@ Changes from v0.4, the last spec in the repo:
 
 - **The spec matches `copper.vhdl` v0.7.1 again.** That covers copper++ (`MOVA`, `STA`, `LDA`, `ADD`, `SUB`, `LDT`, the branches, `DJNZ`), `LOCK`/`UNLOCK`, `CPARAM`, freezing outside a lock, the start latch, bus backpressure, and the 512-byte context area.
 - **The context area moved** from `$FE00-$FFFF` to `$0000-$01FF`, the start of sample RAM (section 7), so it is in the same place whatever the size of the RAM, and the rest is one block.
-- **New: `STORE r` and `STOREA r`** read a register into sample RAM through a pointer in R15:R14. With the SIO receive FIFO, the copper can receive whole SIO transfers into sample RAM (section 9). This replaces copper_store_ext.md.
+- **New: `STORE r`** reads a register into sample RAM through a pointer in R15:R14. With the SIO receive FIFO, the copper can receive whole SIO transfers into sample RAM (section 9). This replaces copper_store_ext.md.
 - `CAPABILITY2` bit 3 and `$D222-$D224` now belong to the SIO FIFO (section 6).
 - **New in v0.9: a tick in exact milliseconds,** `CCTRL` bit 3 (section 5). A `CTICKH` write now also restarts the period.
 - **New in v0.10: a call,** `CSTART` bit 7 (section 6). It runs an entry on a waiting thread, which then goes on with its `WAIT`.
 - **New in v0.10: `LDA TICK`** reads a tick counter (sections 3.2 and 5).
 - **New in v0.11: more arithmetic.** `LDT`, `JZ` and `JNZ` with a register, `INC` and `RSUB` (section 3.2).
+- **New in v0.12: `LDA (R14)+`** loads from sample RAM through the same pointer as `STORE` (section 3.3). It replaces `STOREA`, which stored a byte and added it to ACC, and has its opcode, `$CD`, now without an operand.
 - Logic measured with yosys (section 10).
 
 Items marked **[open]** still need a decision. copper_pain_points.md lists further proposals.
@@ -45,7 +46,7 @@ With copper++ the program can also compute pitches and envelopes from its parame
 
 ## 2. Register space
 
-The copper addresses the `$D2xx` page by its low byte, with the same addresses as the 6502 and the full map (`$D200` POKEY 1 ... `$D2C0` AMY). `MOVE r`, `MOVA r`, `WAITBIT r`, `STORE r` and `STOREA r` all access register `base + r`, wrapping within the page; `base` is the thread's 8-bit register base. The rules below apply to the resulting address, for reads and writes alike.
+The copper addresses the `$D2xx` page by its low byte, with the same addresses as the 6502 and the full map (`$D200` POKEY 1 ... `$D2C0` AMY). `MOVE r`, `MOVA r`, `WAITBIT r` and `STORE r` all access register `base + r`, wrapping within the page; `base` is the thread's 8-bit register base. The rules below apply to the resulting address, for reads and writes alike.
 
 The copper's decode doesn't depend on the CPU's view:
 
@@ -82,7 +83,7 @@ The first byte gives the opcode; the top two bits select the group. `r` is a reg
 | `11000111 lo hi` | 3 | `CALL addr` | Push the return address; continue at `addr` until `RET` |
 | `11001000` | 1 | `RET` | Return from `CALL` |
 | `1100101p rr mm` | 3 | `WAITBIT r, m` (p=0) / `WAITCLR r, m` (p=1) | Stall while `(reg & m) != 0` (p=0) or `== 0` (p=1) |
-| `1100110a rr` | 2 | `STORE r` (a=0) / `STOREA r` (a=1) | `RAM[R15:R14] <= reg`, then `R15:R14 += 1`; `STOREA` also adds with carry (section 3.3) |
+| `11001100 rr` | 2 | `STORE r` | `RAM[R15:R14] <= reg`, then `R15:R14 += 1` (section 3.3) |
 | `11010sss` | 1 | `SIGNAL s` | Set signal flag `s` (0–7); IRQ if enabled (section 6) |
 | `11100ttt lo hi` | 3 | `FORK t, addr` | Start thread `t` at `addr` with this thread's base (restarts it if running) |
 | `11101ttt` | 1 | `KILL t` | Stop thread `t` |
@@ -98,6 +99,7 @@ The first byte gives the opcode; the top two bits select the group. `r` is a reg
 | `11110001 nn` | 2 | `STA Rn` | `Rn = ACC` |
 | `11110010 xx` | 2 | `LDA #x` | `ACC = x` |
 | `11110011 nn` | 2 | `LDA Rn` | `ACC = Rn` |
+| `11001101` | 1 | `LDA (R14)+` | `ACC = RAM[R15:R14]`, then `R15:R14 += 1` (section 3.3) |
 | `11110100 xx` | 2 | `ADD #x` | `ACC += x`; C = carry out |
 | `11110101 nn` | 2 | `ADD Rn` | `ACC += Rn`; C = carry out |
 | `11110110 xx` | 2 | `SUB #x` | `ACC -= x`; C = borrow (1 if ACC was below x) |
@@ -115,21 +117,35 @@ The first byte gives the opcode; the top two bits select the group. `r` is a reg
 | `11111100 lo hi` | 3 | `JNC addr` | Jump if C = 0 |
 | `11111101 lo hi nn` | 4 | `DJNZ addr, Rn` | `Rn -= 1`; jump if Rn ≠ 0 |
 
-- Only `ADD`, `SUB`, `RSUB` and `STOREA` change C. `LDA`, `STA`, `LDT`, `INC` and the rest leave it alone.
+- Only `ADD`, `SUB` and `RSUB` change C. `LDA`, `STA`, `LDT`, `INC` and the rest leave it alone.
 - `LDT`, `JZ` and `JNZ` with a register do what `LDA Rn` and the plain instruction do, in one instruction.
 - A loop upwards over a table: `INC` the index, and count with `DJNZ` in another register.
 - ACC and C are part of the thread's context, and survive waits and context switches.
 - R0–R15 live in the context area, so each `Rn` access is one RAM access (section 4). A host start loads R0–R7 from its `CPARAM`s; a `FORK` leaves the registers as they were.
 
-### 3.3 `STORE` and `STOREA`
+### 3.3 The pointer: `STORE` and `LDA (R14)+`
 
-`STORE r` reads register `base + r` and writes the byte to sample RAM at R15:R14 (R14 the low byte), then increments R15:R14 as a 16-bit pointer, wrapping at `$FFFF`. `STOREA r` does the same and also sets ACC = ACC + byte + C, with C the carry out.
+`STORE r` reads register `base + r` and writes the byte to sample RAM at R15:R14 (R14 the low byte). `LDA (R14)+` loads ACC from sample RAM at R15:R14, and leaves C alone. Both then increment R15:R14 as a 16-bit pointer, wrapping at `$FFFF`.
 
-- **The pointer** is two ordinary registers, so it needs no new per-thread state. Programs set it with `LDA #lo / STA R14 / LDA #hi / STA R15`, and read it back the same way.
-- **A pointer inside the context area** (`$0000-$01FF`) stops the thread with its error flag set, and nothing is written. A runaway pointer can't overwrite other threads' state. A pointer that wraps past `$FFFF`, or was never set and is still 0, stops the thread the same way. Program memory is not protected.
-- **A read the copper may not make** (section 2) stores 0. There is then no bus access, so no read side effect.
-- **`STOREA` and SIO checksums.** Chained over a frame and followed by `JNC skip / ADD #1 / skip:`, it computes SIO's end-around-carry checksum. Clear C first: `LDA #0 / ADD #0` leaves ACC = 0 and C = 0.
-- Cost: 2 fetches, 1 chip read, 2 register reads, 1 data write, 1 register write (2 when R14 wraps), plus one clock for the address. That's about 26 clocks (0.45 µs) uncontended.
+- **The pointer** is two ordinary registers, so it needs no new per-thread state. Programs set it with `LDA #lo / STA R14 / LDA #hi / STA R15`, and read it back the same way. There is one pointer per thread: to read one block while writing another, swap it.
+- **A pointer inside the context area** (`$0000-$01FF`) stops the thread with its error flag set; nothing is written, and ACC and the pointer stay. A runaway `STORE` can't overwrite other threads' state. A pointer that wraps past `$FFFF`, or was never set and is still 0, stops the thread the same way. Program memory is not protected.
+- **A read the copper may not make** (section 2): `STORE` stores 0. There is then no bus access, so no read side effect.
+- **Buffers and long tables.** `LDA (R14)+` then `MOVA r` plays a buffer out to a register, such as SEROUT, and a table read in order can be longer than `LDT`'s 256 bytes.
+- **Cost,** uncontended: `STORE` takes 2 fetches, 1 chip read, 2 register reads, 1 data write, 1 register write (2 when R14 wraps), plus one clock for the address, about 26 clocks (0.45 µs). `LDA (R14)+` has 1 fetch and no chip read, about 20 clocks (0.35 µs).
+
+**SIO's checksum** is a second pass over the block:
+
+```
+; R15:R14 = the start of the block, R0 = its length (0 = 256), R1 = 0
+sum:    LDA  (R14)+
+        ADD  R1
+        JNC  skip
+        ADD  #1             ; end-around carry
+skip:   STA  R1
+        DJNZ sum, R0        ; R1 = the checksum
+```
+
+This takes about 1.6 µs a byte: 0.21 ms for a 128-byte sector, which itself takes 0.85 ms to arrive at 1.5 Mbaud.
 
 ### 3.4 Entries and `REF`
 
@@ -157,7 +173,7 @@ $2003  MOVE 0, $60
 These stop the thread and set its error flag:
 - stack overflow (a 9th level);
 - `RET` with an empty stack;
-- a `STORE`/`STOREA` pointer in the context area;
+- a `STORE` or `LDA (R14)+` pointer in the context area;
 - a reserved opcode: `$C3`, `$C9`, `$DB-$DF`.
 
 There are no timeouts: a `WAITBIT` on a bit that never changes stalls its thread until it is stopped.
@@ -176,7 +192,7 @@ There are no timeouts: a `WAITBIT` on a bit that never changes stalls its thread
 - **On a tick,** the wait counter of every waiting thread is counted down: one read and maybe one write of its context byte. A thread whose counter was already 0 becomes ready.
 - **Sample RAM.** The copper takes the RAM in every clock nobody else needs it: no CPU access, no sample DMA, no ADPCM fetch. An access takes 3 clocks.
 - **Register bus.** A register access takes a free cycle of the internal register bus. The 6502 has priority, and its bus cycles are about 560 ns apart. A chip access costs 2 clocks more than a RAM access.
-- **Typical costs,** uncontended: `MOVE` about 10 clocks, an `Rn` operand 3 more, `STORE` about 26. A context switch saves and loads 6 bytes. A busy tick of a few hundred instructions takes well under a millisecond.
+- **Typical costs,** uncontended: `MOVE` about 10 clocks, an `Rn` operand 3 more, `STORE` about 26, `LDA (R14)+` about 20. A context switch saves and loads 6 bytes. A busy tick of a few hundred instructions takes well under a millisecond.
 
 ## 5. Tick
 
@@ -263,7 +279,7 @@ The first 512 bytes of sample RAM, `$0000-$01FF`, hold 64 bytes per thread (thre
 | 6 | ACC |
 | 8–14 | the last call's start header, laid out like 0–6 |
 | 7, 15 | unused |
-| 16–31 | R0–R15 (R14/R15: the `STORE` pointer) |
+| 16–31 | R0–R15 (R14/R15: the `STORE` and `LDA (R14)+` pointer) |
 | 32–63 | stack: 8 × (return address low, high, outer count, unused) |
 
 - Only the running thread's header is held in flip-flops. The others live in RAM, and R0–R15 are always in RAM.
@@ -316,7 +332,8 @@ st16:   STORE $0D           ; 16 of these, 32 bytes
 - **Wait for 16 bytes, not 1.** A stalled `WAITBIT` costs a context switch per poll (section 4).
 - **`LOCK`** keeps the 16 `STORE`s in one slice, past the budget.
 - **The whole transfer** can be one thread: send the command frame, wait for ACK and COMPLETE (`STORE` them, or check them with `LDT`), store the data, then `SIGNAL`. The 6502 only starts the thread and waits for the signal.
-- **Checksum:** use `STOREA` instead of `STORE` for the data bytes (section 3.3), or check it from the 6502 through `RAMDATAINC` afterwards.
+- **Checksum:** make a second pass over each block with `LDA (R14)+` (section 3.3), or check it from the 6502 through `RAMDATAINC` afterwards. The FIFO goes on receiving during the pass.
+- **Sending a buffer:** `LDA (R14)+` / `MOVA $0D` sends the next byte of a frame prepared in sample RAM.
 - **Speed:** a `STORE` takes about 0.45 µs, and a 1.5 Mbaud line delivers a byte every 6.7 µs, so the copper keeps far ahead even sharing the RAM with sample DMA.
 
 ## 10. Logic
@@ -341,28 +358,30 @@ The next ones went through GHDL's Verilog output, which gives other totals, so v
 | with `LDT`, `JZ` and `JNZ` with a register | 1433 | 380 |
 | with `INC` | 1470 | 380 |
 | with `RSUB` (v0.11) | 1473 | 380 |
+| `CSIG` ends the signal IRQ | 1476 | 380 |
+| `LDA (R14)+` instead of `STOREA` (v0.12) | 1467 | 380 |
 
 - No M9K: all thread state is in sample RAM.
 - Yosys maps muxes and state machines less tightly than Quartus, so these are upper bounds; the Quartus fitter report for the `full_quad` build is the real figure.
 - v0.4's estimate of 410–590 LEs was for the copper before copper++.
-- `STORE` adds three states, which add sources to `wv_next`, `o1_next`/`o2_next`, `idx_next` and the RAM offset mux. If space is tight:
-  - drop `STOREA` (about 35 LUTs);
-  - fold `STORE` into the existing `st_reg`/`st_regw` states. **[open]**
+- `STORE` and `LDA (R14)+` share three states, which add sources to `wv_next`, `o1_next`/`o2_next`, `idx_next` and the RAM offset mux. If space is tight:
+  - fold them into the existing `st_reg`/`st_regw` states. **[open]**
 
 ## 11. Tools and tests
 
 - **Models and converters:**
-  - `copper_tools/copper.py`: a Python model of the instruction set and scheduler, with its tests in `tests/` (`test_store.py` for `STORE`/`STOREA`);
+  - `copper_tools/copper.py`: a Python model of the instruction set and scheduler, with its tests in `tests/` (`test_store.py` for `STORE` and `LDA (R14)+`);
   - `copasm.py`, beside it: an assembler for this spec's syntax. `copasm.md` describes it;
   - `AMY/players/note_engine/src/amycop.cop`, the generic AMY note engine: commented source, and the example to start from;
   - `mkcopper.py` (not in this repo): register log → threads → nested-`REF` compression → binary plus a 6502 loader.
-- `tb_sio_fifo/tb_copper_store.vhd` (GHDL; `tb_sio_fifo/run.sh`) tests `STORE`/`STOREA`:
-  - 40 `STOREA`s across a page boundary, with the checksum and the final pointer checked;
-  - the context-area error, also for a pointer that wraps past `$FFFF`;
-  - a protected register storing 0.
+- `tb_sio_fifo/tb_copper_store.vhd` (GHDL; `tb_sio_fifo/run.sh`) tests `STORE` and `LDA (R14)+`:
+  - 40 `STORE`s across a page boundary, then the checksum loop of section 3.3 over them, with the final pointer checked;
+  - `LDA (R14)+` keeping C, and the byte going out with `MOVA`;
+  - the context-area error for both, also for a pointer that wraps past `$FFFF`;
+  - a protected register storing 0;
+  - the clocks that both instructions and the checksum loop take.
 - `tb_sio_fifo/tb_copper_call.vhd` tests the call: a program with state in its stack, `REF` count, base, ACC and C makes the same writes in the same ticks with calls as without, at each clock around a tick. It also covers freezing, stopped threads, entries that take over, `FORK`s and starts of other threads during a call, and `CKILL`. `test_call.py` runs the same programs in the model.
 - `AMY/players/note_engine/tests/test_vib.py` tests the AMY players' vibrato call.
 - `tb_sio_fifo/tb_copper_tick.vhd` tests the tick periods and `LDA TICK`.
 - `tb_sio_fifo/tb_copper_sigirq.vhd` tests the signal IRQ through `sample/top.vhdl`: which writes end it, and a `SIGNAL` at each clock around a `CSIG` write.
 - `tb_sio_fifo/tb_copper_alu.vhd` tests the arithmetic: each result and carry, with edge values and pseudo-random ones. `test_alu.py` does the same in the model.
-- **To do:** an assembler for hand-written programs (sound effects, SIO sequences), with `STORE`/`STOREA` and the FIFO registers.
