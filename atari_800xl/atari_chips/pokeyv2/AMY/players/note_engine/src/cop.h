@@ -10,7 +10,7 @@
  * where inst is the voice's current instrument (the player keeps track of it, as the engine
  * did).  A start waits in the copper's start latch until the thread is at rest, and the next
  * start waits for the latch.  In practice it is free by then: this driver takes longer between
- * two starts than the copper takes for a note (copper_pain_points.md, item 1).  The last event
+ * two starts than the copper takes for a note (copper_programs.md, section 1).  The last event
  * is still held back, though it isn't needed to avoid a wait: when the next one is for the
  * same voice and instrument, the two go as one start of a combined entry (select then on, on then
  * off, two ons with the same harmonics, off then on); otherwise the held one goes first.  cop_flush() sends the held event: call it

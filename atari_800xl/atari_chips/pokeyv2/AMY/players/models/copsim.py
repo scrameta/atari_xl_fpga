@@ -7,7 +7,7 @@ written by the 6502 itself; $95-$9E: the copper's registers. IMAGE.bin is the co
 engine (copgen.py), at $E000. The copper runs on a 1 ms tick and is instant within it (it runs
 until every thread rests after each 6502 write), so its AMY writes are interleaved with the
 6502's in the order they would reach the chip. So it can't say how long the 6502 waits on the start
-latch (in practice it doesn't: copper_pain_points.md, item 1). A start is an error
+latch (in practice it doesn't: copper_programs.md, section 1). A start is an error
 unless the player has set that tick (CCTRL bit 3, MS, and CTICK = 1).
 
 Writes OUTDIR/copper.chip.txt and .wav. With --ref, also renders the engine version's log

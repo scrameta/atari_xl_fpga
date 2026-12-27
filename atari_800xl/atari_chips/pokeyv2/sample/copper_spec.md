@@ -19,8 +19,6 @@ Changes from v0.4, the last spec in the repo:
 - **New in v0.14: the opcodes are regrouped** by what follows them (section 3), and there is an `RSUB #x`. Programs assembled for an earlier version must be assembled again; their size and addresses stay the same.
 - Logic measured with yosys (section 10).
 
-copper_pain_points.md lists what got in the way of the first programs, with further proposals.
-
 ## 1. Overview
 
 - Programs live in the **64 KiB sample RAM**, shared with sample playback, and are uploaded with RAMADDR/RAMDATAINC.
