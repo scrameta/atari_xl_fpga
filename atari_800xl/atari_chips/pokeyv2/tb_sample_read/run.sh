@@ -16,7 +16,7 @@ ghdl -a -Wno-hide -Wno-binding $O complete_address_decoder.vhdl synchronizer.vhd
    sigmadelta_2ndorder_dither.vhd filtered_sigmadelta.vhd pokey/pokey_*.vhdl pokey/pokey.vhdl phi_mult.vhdl \
    dc_blocker.vhdl dc_blocker_shared.vhdl mixer.vhdl clockgen.vhd spdif_transmitter.vhdl ps2_keyboard.vhdl \
    ps2_to_atari800.vhdl PSG/freqdiv.vhdl PSG/envelope.vhdl PSG/noise.vhdl PSG/mixer.vhdl PSG/volume.vhdl \
-   PSG/volume_profile.vhdl PSG/top.vhdl SID/{oscillator,wavegen,envelope_tapmatch,envelope,amplitudeModulator}.vhdl \
+   PSG/volume_profile.vhdl PSG/top.vhdl SID/{voices,amplitudeModulator}.vhdl \
    SID/{preFilterSum,filter,f_distortion,f_distortion_mux,postFilterSum,top}.vhdl AMY/amy1_pkg.vhd AMY/amy1_mem_pkg.vhd \
    sample/channel.vhdl sample/copper.vhdl $W/src/adpcm.vhdl sample/top.vhdl covox/top.vhdl
 # not in the test's build: their entities, empty

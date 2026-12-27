@@ -137,9 +137,7 @@ ARCHITECTURE vhdl OF SID_top IS
 	signal rom_state_next : std_logic_vector(3 downto 0);
 	constant rom_state_init : std_logic_vector(3 downto 0) := "0000";
 	constant rom_state_romrequest_statevariable_f : std_logic_vector(3 downto 0) := "1000";
-	constant rom_state_romrequest_wave_a : std_logic_vector(3 downto 0) := "1001";
-	constant rom_state_romrequest_wave_b : std_logic_vector(3 downto 0) := "1010";
-	constant rom_state_romrequest_wave_c : std_logic_vector(3 downto 0) := "1011";
+	constant rom_state_romrequest_wave : std_logic_vector(3 downto 0) := "1001";
 	constant rom_state_romrequest_statevariable_q : std_logic_vector(3 downto 0) := "1100";
 	signal statevariable_q_changed : std_logic;
 	signal statevariable_q_dirty_next : std_logic;
@@ -157,8 +155,11 @@ ARCHITECTURE vhdl OF SID_top IS
 	signal rom_wave_3bit : std_logic_vector(2 downto 0);
 	signal rom_wave_2bit : std_logic_vector(1 downto 0);
 
-	signal wavegen_data_needed : std_logic_vector(2 downto 0);
-	signal wavegen_data_ready : std_logic_vector(2 downto 0);
+	signal wavegen_data_start : std_logic;
+	signal wavegen_data_needed : std_logic;
+	signal wavegen_data_ready : std_logic;
+	signal wavegen_data_osc : std_logic_vector(11 downto 0);
+	signal wavegen_data_select : std_logic_vector(2 downto 0);
 
 	-- which channels are filtered?
 	signal filter_en_reg : std_logic_vector(3 downto 0);
@@ -181,23 +182,6 @@ ARCHITECTURE vhdl OF SID_top IS
 	
 	signal audio_reg: signed(15 downto 0);
 
-	-- osc regs
-	signal osc_a_reg : std_logic_vector(11 downto 0);
-	signal osc_b_reg : std_logic_vector(11 downto 0);
-	signal osc_c_reg : std_logic_vector(11 downto 0);
-	signal osc_a_lfsr_enable : std_logic;
-	signal osc_b_lfsr_enable : std_logic;
-	signal osc_c_lfsr_enable : std_logic;
-	signal sync_a : std_logic;
-	signal sync_b : std_logic;
-	signal sync_c : std_logic;
-	signal osc_a_sync_out : std_logic;
-	signal osc_b_sync_out : std_logic;
-	signal osc_c_sync_out : std_logic;
-	signal osc_a_changing : std_logic;
-	signal osc_b_changing : std_logic;
-	signal osc_c_changing : std_logic;
-
 	-- wavegen regs
 	signal wave_a_reg : std_logic_vector(11 downto 0);
 	signal wave_b_reg : std_logic_vector(11 downto 0);
@@ -207,13 +191,6 @@ ARCHITECTURE vhdl OF SID_top IS
 	signal envelope_a_reg : std_logic_vector(7 downto 0);
 	signal envelope_b_reg : std_logic_vector(7 downto 0);
 	signal envelope_c_reg : std_logic_vector(7 downto 0);
-	signal delay_lfsr_a : std_logic_vector(14 downto 0);
-	signal delay_lfsr_b : std_logic_vector(14 downto 0);
-	signal delay_lfsr_c : std_logic_vector(14 downto 0);
-	signal tapkey_a : std_logic_vector(3 downto 0);
-	signal tapkey_b : std_logic_vector(3 downto 0);
-	signal tapkey_c : std_logic_vector(3 downto 0);
-	signal tapmatches : std_logic_vector(2 downto 0);
 
 	-- amplitude modulator
 	signal channel_mux_modulated : signed(15 downto 0);
@@ -569,223 +546,47 @@ decode_addr1 : entity work.complete_address_decoder
 		end if;
 	end process;
 
-	-- osc a
-	osc_a : entity work.SID_oscillator
+	-- the three voices: oscillator, wave generator and envelope
+	voices : entity work.SID_voices
 	PORT MAP
 	(
 		CLK => clk,
 		RESET_N => reset_n,
 		ENABLE => enable,
-		
-		TEST => control_a_reg(3),
-		LFSR_ENABLE => osc_a_lfsr_enable,
-		CHANGING => osc_a_changing,
-		BITS_OUT => osc_a_reg,
-
-		SYNC_IN => sync_a,
-		SYNC_OUT => osc_a_sync_out,
-		
-		ADJ => freq_adj_channel_a_reg
-	);
-	sync_a <= control_a_reg(1) and osc_c_sync_out;
-
-	-- osc b
-	osc_b : entity work.SID_oscillator
-	PORT MAP
-	(
-		CLK => clk,
-		RESET_N => reset_n,
-		ENABLE => enable,
-		
-		TEST => control_b_reg(3),
-		LFSR_ENABLE => osc_b_lfsr_enable,
-		CHANGING => osc_b_changing,
-		BITS_OUT => osc_b_reg,
-
-		SYNC_IN => sync_b,
-		SYNC_OUT => osc_b_sync_out,
-		
-		ADJ => freq_adj_channel_b_reg
-	);
-	sync_b <= control_b_reg(1) and osc_a_sync_out;
-
-	-- osc c
-	osc_c : entity work.SID_oscillator
-	PORT MAP
-	(
-		CLK => clk,
-		RESET_N => reset_n,
-		ENABLE => enable,
-		
-		TEST => control_c_reg(3),
-		LFSR_ENABLE => osc_c_lfsr_enable,
-		CHANGING => osc_c_changing,
-		BITS_OUT => osc_c_reg,
-
-		SYNC_IN => sync_c,
-		SYNC_OUT => osc_c_sync_out,
-		
-		ADJ => freq_adj_channel_c_reg
-	);
-	sync_c <= control_c_reg(1) and osc_b_sync_out;
-
-	--wave generator
-	wavegen_a : entity work.SID_wavegen
-	PORT MAP
-	(
-		CLK => clk,
-		RESET_N => reset_n,
-		ENABLE => enable,
-
-		CHANGING => osc_a_changing,
 
 		DELAYSAWTOOTH => not(sidtype),
-		RINGMOD => control_a_reg(2),
-		RINGMOD_OSC_MSB => osc_c_reg(11),
-		TEST => control_a_next(3),
-		LFSR_ENABLE => (osc_a_lfsr_enable or (control_a_reg(3) xor control_a_next(3)) or (control_a_reg(3) and enable)),
-		OSC_IN => osc_a_reg,
-		PULSE_WIDTH_IN => pulse_width_channel_a_reg,
 
-		WAVESELECT_IN => waveselect_a_reg,
+		FREQ_A => freq_adj_channel_a_reg,
+		FREQ_B => freq_adj_channel_b_reg,
+		FREQ_C => freq_adj_channel_c_reg,
+		PULSE_WIDTH_A => pulse_width_channel_a_reg,
+		PULSE_WIDTH_B => pulse_width_channel_b_reg,
+		PULSE_WIDTH_C => pulse_width_channel_c_reg,
+		WAVESELECT_A => waveselect_a_reg,
+		WAVESELECT_B => waveselect_b_reg,
+		WAVESELECT_C => waveselect_c_reg,
+		CONTROL_A => control_a_reg,
+		CONTROL_B => control_b_reg,
+		CONTROL_C => control_c_reg,
+		TEST_NEXT => control_c_next(3)&control_b_next(3)&control_a_next(3),
+		ADSR_A => envelope_attack_a_reg&envelope_decay_a_reg&envelope_sustain_a_reg&envelope_release_a_reg,
+		ADSR_B => envelope_attack_b_reg&envelope_decay_b_reg&envelope_sustain_b_reg&envelope_release_b_reg,
+		ADSR_C => envelope_attack_c_reg&envelope_decay_c_reg&envelope_sustain_c_reg&envelope_release_c_reg,
 
-		WAVE_DATA_NEEDED => wavegen_data_needed(0),
-		WAVE_DATA_READY => wavegen_data_ready(0),
+		WAVE_DATA_START => wavegen_data_start,
+		WAVE_DATA_NEEDED => wavegen_data_needed,
+		WAVE_DATA_OSC => wavegen_data_osc,
+		WAVE_DATA_SELECT => wavegen_data_select,
+		WAVE_DATA_READY => wavegen_data_ready,
 		WAVE_DATA => rom_data_word(11 downto 0),
 
-		WAVE_OUT => wave_a_reg
+		WAVE_OUT_A => wave_a_reg,
+		WAVE_OUT_B => wave_b_reg,
+		WAVE_OUT_C => wave_c_reg,
+		ENVELOPE_A => envelope_a_reg,
+		ENVELOPE_B => envelope_b_reg,
+		ENVELOPE_C => envelope_c_reg
 	);
-	wavegen_b : entity work.SID_wavegen
-	PORT MAP
-	(
-		CLK => clk,
-		RESET_N => reset_n,
-		ENABLE => enable,
-
-		CHANGING => osc_b_changing,
-
-		DELAYSAWTOOTH => not(sidtype),
-		RINGMOD => control_b_reg(2),
-		RINGMOD_OSC_MSB => osc_a_reg(11),
-		TEST => control_b_next(3),
-		LFSR_ENABLE => (osc_b_lfsr_enable or (control_b_reg(3) xor control_b_next(3)) or (control_b_reg(3) and enable)),
-		OSC_IN => osc_b_reg,
-		PULSE_WIDTH_IN => pulse_width_channel_b_reg,
-
-		WAVESELECT_IN => waveselect_b_reg,
-
-		WAVE_DATA_NEEDED => wavegen_data_needed(1),
-		WAVE_DATA_READY => wavegen_data_ready(1),
-		WAVE_DATA => rom_data_word(11 downto 0),
-
-		WAVE_OUT => wave_b_reg
-	);
-	wavegen_c : entity work.SID_wavegen
-	PORT MAP
-	(
-		CLK => clk,
-		RESET_N => reset_n,
-		ENABLE => enable,
-
-		CHANGING => osc_c_changing,
-
-		DELAYSAWTOOTH => not(sidtype),
-		RINGMOD => control_c_reg(2),
-		RINGMOD_OSC_MSB => osc_b_reg(11),
-		TEST => control_c_next(3),
-		LFSR_ENABLE => (osc_c_lfsr_enable or (control_c_reg(3) xor control_c_next(3)) or (control_c_reg(3) and enable)),
-		OSC_IN => osc_c_reg,
-		PULSE_WIDTH_IN => pulse_width_channel_c_reg,
-
-		WAVESELECT_IN => waveselect_c_reg,
-
-		WAVE_DATA_NEEDED => wavegen_data_needed(2),
-		WAVE_DATA_READY => wavegen_data_ready(2),
-		WAVE_DATA => rom_data_word(11 downto 0),
-
-		WAVE_OUT => wave_c_reg
-	);
-
-	-- envelope
-	envelope_a : entity work.SID_envelope
-	PORT MAP
-	( 
-		CLK => clk,
-		RESET_N => reset_n,		
-		ENABLE => enable,
-
-		TAPMATCH => tapmatches(0),
-
-		ATTACK => envelope_attack_a_reg,
-		SUSTAIN => envelope_sustain_a_reg,
-		DECAY => envelope_decay_a_reg,
-		RELEASE_IN => envelope_release_a_reg,
-
-		GATE => control_a_reg(0),
-		
-		ENVELOPE => envelope_a_reg,
-		DELAY_LFSR => delay_lfsr_a,
-		TAPKEY => tapkey_a
-	);		
-
-	envelope_b : entity work.SID_envelope
-	PORT MAP
-	( 
-		CLK => clk,
-		RESET_N => reset_n,		
-		ENABLE => enable,
-
-		TAPMATCH => tapmatches(1),
-
-		ATTACK => envelope_attack_b_reg,
-		SUSTAIN => envelope_sustain_b_reg,
-		DECAY => envelope_decay_b_reg,
-		RELEASE_IN => envelope_release_b_reg,
-
-		GATE => control_b_reg(0),
-		
-		ENVELOPE => envelope_b_reg,
-		DELAY_LFSR => delay_lfsr_b,
-		TAPKEY => tapkey_b
-	);		
-
-	envelope_c : entity work.SID_envelope
-	PORT MAP
-	( 
-		CLK => clk,
-		RESET_N => reset_n,		
-		ENABLE => enable,
-
-		TAPMATCH => tapmatches(2),
-
-		ATTACK => envelope_attack_c_reg,
-		SUSTAIN => envelope_sustain_c_reg,
-		DECAY => envelope_decay_c_reg,
-		RELEASE_IN => envelope_release_c_reg,
-
-		GATE => control_c_reg(0),
-		
-		ENVELOPE => envelope_c_reg,
-		DELAY_LFSR => delay_lfsr_c,
-		TAPKEY => tapkey_c
-	);		
-
-	envelope_tapmatcher : entity work.SID_envelope_tapmatch
-	PORT MAP
-	( 
-		CLK => clk,
-		RESET_N => reset_n,		
-
-		DELAY_LFSR1 => delay_lfsr_a,
-		DELAY_LFSR2 => delay_lfsr_b,
-		DELAY_LFSR3 => delay_lfsr_c,
-
-		TAPKEY1 => tapkey_a,
-		TAPKEY2 => tapkey_b,
-		TAPKEY3 => tapkey_c,
-
-		TAPMATCHES => tapmatches
-	);		
 
 	-- volume
 	vol_abc : entity work.SID_amplitudeModulator
@@ -836,7 +637,8 @@ decode_addr1 : entity work.complete_address_decoder
 		rom_state_next <= rom_state_reg;
 		rom_request <= '0';
 
-		wavegen_data_ready <= (others=>'0');
+		wavegen_data_start <= '0';
+		wavegen_data_ready <= '0';
 
 		if (rom_high_word='0') then
 			rom_data_word <= rom_data(15 downto 0);
@@ -852,14 +654,9 @@ decode_addr1 : entity work.complete_address_decoder
 				if (statevariable_q_dirty_reg='1') then
 					rom_state_next <= rom_state_romrequest_statevariable_q;
 				end if;
-				if (wavegen_data_needed(0)='1') then
-					rom_state_next <= rom_state_romrequest_wave_a;
-				end if;
-				if (wavegen_data_needed(1)='1') then
-					rom_state_next <= rom_state_romrequest_wave_b;
-				end if;
-				if (wavegen_data_needed(2)='1') then
-					rom_state_next <= rom_state_romrequest_wave_c;
+				if (wavegen_data_needed='1') then
+					rom_state_next <= rom_state_romrequest_wave;
+					wavegen_data_start <= '1';
 				end if;
 			when rom_state_romrequest_statevariable_f =>
 				rom_request <= '1';
@@ -868,21 +665,9 @@ decode_addr1 : entity work.complete_address_decoder
 					statevariable_F_next <= rom_data_word(12 downto 0);
 					rom_state_next <= rom_state_init;
 				end if;
-			when rom_state_romrequest_wave_a =>
+			when rom_state_romrequest_wave =>
 				rom_request <= '1';
-				wavegen_data_ready(0) <= rom_ready;
-				if (rom_ready = '1') then
-					rom_state_next <= rom_state_init;
-				end if;
-			when rom_state_romrequest_wave_b =>
-				rom_request <= '1';
-				wavegen_data_ready(1) <= rom_ready;
-				if (rom_ready = '1') then
-					rom_state_next <= rom_state_init;
-				end if;
-			when rom_state_romrequest_wave_c =>
-				rom_request <= '1';
-				wavegen_data_ready(2) <= rom_ready;
+				wavegen_data_ready <= rom_ready;
 				if (rom_ready = '1') then
 					rom_state_next <= rom_state_init;
 				end if;
@@ -904,8 +689,7 @@ decode_addr1 : entity work.complete_address_decoder
 		sidtype,
 		statevariable_fcutoff_reg,
 		statevariable_q_reg,
-		osc_a_reg,osc_b_reg,osc_c_reg,
-		waveselect_a_reg,waveselect_b_reg,waveselect_c_reg,
+		wavegen_data_osc,wavegen_data_select,
 		rom_wave_2bit,rom_wave_3bit,
 		rom_osc,rom_high_word)
 
@@ -940,20 +724,10 @@ decode_addr1 : entity work.complete_address_decoder
 			rom_addr <= "00000"&std_logic_vector(unsigned('0'&sidtype2(0 downto 0))+1)&statevariable_fcutoff_reg(10 downto 1);
 			rom_high_word <= statevariable_fcutoff_reg(0);
 		when "001" =>
-			rom_osc <= osc_a_reg(11 downto 1);
-			rom_wave_3bit <= waveselect_a_reg(2 downto 0);
+			rom_osc <= wavegen_data_osc(11 downto 1);
+			rom_wave_3bit <= wavegen_data_select;
 			rom_addr <= rom_wave_addr;
-			rom_high_word <= osc_a_reg(0);
-		when "010" =>
-			rom_osc <= osc_b_reg(11 downto 1);
-			rom_wave_3bit <= waveselect_b_reg(2 downto 0);
-			rom_addr <= rom_wave_addr;
-			rom_high_word <= osc_b_reg(0);
-		when "011" =>
-			rom_osc <= osc_c_reg(11 downto 1);
-			rom_wave_3bit <= waveselect_c_reg(2 downto 0);
-			rom_addr <= rom_wave_addr;
-			rom_high_word <= osc_c_reg(0);
+			rom_high_word <= wavegen_data_osc(0);
 		when "100" =>
 			rom_addr <= "000000010000"&sidtype2(0 downto 0)&statevariable_q_reg;
 		when others =>
