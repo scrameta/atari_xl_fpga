@@ -232,7 +232,7 @@ wait    LDA LEVEL        ; $D20B
 
 - **A memory-mapped window gives no gain.** `LDA SERIN` is already a 4-cycle absolute read, and the other half of the cost is the `STA` into Atari RAM, which only DMA could remove.
 - **Into sample RAM, use the copper**, not a dedicated DMA. Data meant for PokeyMAX itself (MOD samples, copper programs, AMY data) need never pass through the 6502:
-  - The copper's `STORE r` instruction (copper_spec.md, section 3.3) reads a register and writes it to sample RAM through a pointer. `LDA (R14)+` reads the RAM back through the same pointer, for the checksum or to send a buffer (yosys: about +140 LUTs for both, section 10 there).
+  - The copper's `STORE io` instruction (copper_spec.md, section 3.3) reads an I/O address and writes it to sample RAM through a pointer. `LDA (R14)+` reads the RAM back through the same pointer, for the checksum or to send a buffer (yosys: about +140 LUTs for both, section 10 there).
   - A dedicated SIO→sample RAM DMA would cost about 40–60 LEs.
   - A copper thread can send the command frame, store the reply as the FIFO fills, and `SIGNAL` the 6502 at the end. At about 0.44 µs per `STORE`, it keeps well ahead of a 1.5 Mbaud line.
   - This needs a build with the copper. The FIFO itself doesn't (section 10).

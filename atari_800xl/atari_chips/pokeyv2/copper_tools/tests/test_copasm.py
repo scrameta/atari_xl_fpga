@@ -110,7 +110,7 @@ def test_errors():
             ('LDA 5', 1, 'LDA takes #byte or Rn or TICK or (R14)+'), ('LDA (R13)+', 1, 'LDA takes'), ('LDA (R14)', 1, 'LDA takes'),
             ('ADD (R14)+', 1, 'ADD takes'), ('LDA #R5', 1, 'R5 is a register, not a number'),
             ('LDT $1000, 3', 1, 'LDT takes addr or addr, Rn'), ('WAIT 65', 1, 'count 65 is not in 1 to 64'), ('WAIT 0', 1, 'count 0'),
-            ('MOVE 64, 0', 1, 'reg 64'), ('MOVE 0, 256', 1, 'byte 256'), ('WAIT x\nx = 99', 1, 'count 99'),
+            ('MOVE 64, 0', 1, 'io 64'), ('MOVE 0, 256', 1, 'byte 256'), ('WAIT x\nx = 99', 1, 'count 99'),
             ('.if x\n.endif\nx = 1', 1, 'x must be defined before'), ('.if 1', 1, '.if without .endif'), ('.endif', 1, 'cannot read .endif'),
             ('.org $1FF\nSTOP', 2, 'context area'), ('.org $FFFF\nJUMP $1000', 2, 'past the end'),
             ('.org $300\nSTOP\n.org $300\nRET', 4, 'overlaps'), ('.byte 1 +', 1, 'not a complete expression'), ('.byte (1', 1, 'missing )'),
