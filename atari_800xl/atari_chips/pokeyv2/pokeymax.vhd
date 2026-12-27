@@ -1244,7 +1244,8 @@ port map
 sid1 : entity work.SID_top
 GENERIC MAP
 (
-	wave_base => std_logic_vector(to_unsigned(sid_wave_base,17))
+	wave_base => std_logic_vector(to_unsigned(sid_wave_base,17)),
+	paddles => 0
 )
 PORT MAP(
 	CLK => CLK,
@@ -1284,7 +1285,8 @@ PORT MAP(
 sid2 : entity work.SID_top
 GENERIC MAP
 (
-	wave_base => std_logic_vector(to_unsigned(sid_wave_base,17))
+	wave_base => std_logic_vector(to_unsigned(sid_wave_base,17)),
+	paddles => 0
 )
 PORT MAP(
 	CLK => CLK,
