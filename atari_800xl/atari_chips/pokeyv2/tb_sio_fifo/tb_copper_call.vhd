@@ -151,28 +151,28 @@ begin
     variable v : natural;
   begin
     -- LOOPER $1000: LDA #$F0; ADD #$20 (ACC $10, C = 1); REF $1040,3; MOVA 3; JNC bad; MOVE 4,$44; STOP; bad: MOVE 5,$55; STOP
-    poke(16#1000#, x"F2F0" & x"F420" & x"824010" & x"F003" & x"FC1010" & x"0444" & x"FF" & x"00" & x"0555" & x"FF");
+    poke(16#1000#, x"C0F0" & x"C220" & x"824010" & x"C803" & x"F51010" & x"0444" & x"D3" & x"00" & x"0555" & x"D3");
     --        $1040: MOVA 0; REF $1080,2; MOVE 2,$22
-    poke(16#1040#, x"F000" & x"818010" & x"0222");
+    poke(16#1040#, x"C800" & x"818010" & x"0222");
     --        $1080: WAIT 2; MOVA 1
-    poke(16#1080#, x"41" & x"F001");
+    poke(16#1080#, x"41" & x"C801");
     -- VIB $1100 (base $C0): JC $1180; LDA R0; MOVA 1; ADD #$FF; SUB #$FF; LDA #0; CALL $1140; REF $1160,17; STOP
-    poke(16#1100#, x"FB8011" & x"F300" & x"F001" & x"F4FF" & x"F6FF" & x"F200" & x"C74011" & x"906011" & x"FF");
+    poke(16#1100#, x"F48011" & x"C100" & x"C801" & x"C2FF" & x"C4FF" & x"C000" & x"F14011" & x"906011" & x"D3");
     --        $1140: MOVE 2,$77; RET      $1160: 17 x MOVE 3,n  (past the budget of 16)
-    poke(16#1140#, x"0277" & x"C8");
+    poke(16#1140#, x"0277" & x"D2");
     for i in 0 to 16 loop mem(16#1160# + 2 * i) := x"03"; mem(16#1161# + 2 * i) := std_logic_vector(to_unsigned(i, 8)); end loop;
     -- BUSY $1200 (base $B0): always ready: MOVE 0,1; JUMP $1200
-    poke(16#1200#, x"0001" & x"C60012");
+    poke(16#1200#, x"0001" & x"F00012");
     -- TAKER $1300: MOVE 0,$51; WAIT 2; MOVE 1,$52; STOP
-    poke(16#1300#, x"0051" & x"41" & x"0152" & x"FF");
+    poke(16#1300#, x"0051" & x"41" & x"0152" & x"D3");
     -- FORKER $1400: FORK 1,$1300 (TAKER)   $1600: FORK 1,$1100 (VIB)      STALLER $1500: MOVE 0,$61; WAITCLR 1,$01; MOVE 2,$63; STOP
     poke(16#1400#, x"E10013");
     poke(16#1600#, x"E10011");
     -- FORK3 $1900: FORK 3,$1300 (TAKER); STOP
-    poke(16#1900#, x"E30013" & x"FF");
-    poke(16#1500#, x"0061" & x"CB0101" & x"0263" & x"FF");
+    poke(16#1900#, x"E30013" & x"D3");
+    poke(16#1500#, x"0061" & x"D70101" & x"0263" & x"D3");
     -- WAITER $1700: WAIT 64; MOVE 0,$71; STOP
-    poke(16#1700#, x"7F" & x"0071" & x"FF");
+    poke(16#1700#, x"7F" & x"0071" & x"D3");
 
     clks(10); reset_n <= '1'; clks(10);
 

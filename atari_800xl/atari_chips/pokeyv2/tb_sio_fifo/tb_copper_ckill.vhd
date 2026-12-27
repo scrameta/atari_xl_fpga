@@ -104,8 +104,8 @@ begin
     end procedure;
   begin
     -- WAITER $1700: MOVE 0,$A1; WAIT 64; MOVE 0,$A2; STOP     STOPPER $1800: MOVE 0,$A1; STOP; MOVE 0,$A2; STOP
-    poke(16#1700#, x"00A1" & x"7F" & x"00A2" & x"FF");
-    poke(16#1800#, x"00A1" & x"FF" & x"00A2" & x"FF");
+    poke(16#1700#, x"00A1" & x"7F" & x"00A2" & x"D3");
+    poke(16#1800#, x"00A1" & x"D3" & x"00A2" & x"D3");
     tick(10); reset_n <= '1'; tick(10);
     host(21, 1);
 

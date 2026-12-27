@@ -1,4 +1,4 @@
-# PokeyMAX copper — spec v0.13
+# PokeyMAX copper — spec v0.14
 
 A small list processor in PokeyMAX's sample engine. It plays register-write programs from sample memory on a timer, so music, sound effects and I/O sequences cost the 6502 nothing per frame. In the spirit of the Amiga copper, it mostly moves values into registers and waits. With the copper++ instructions (an accumulator, 16 registers per thread, tables and branches), it can also run note engines for any chip from a few parameters per note.
 
@@ -14,11 +14,12 @@ Changes from v0.4, the last spec in the repo:
 - **New in v0.10: a call,** `CSTART` bit 7 (section 6). It runs an entry on a waiting thread, which then goes on with its `WAIT`.
 - **New in v0.10: `LDA TICK`** reads a tick counter (sections 3.2 and 5).
 - **New in v0.11: more arithmetic.** `LDT`, `JZ` and `JNZ` with an `Rn`, `INC` and `RSUB` (section 3.2).
-- **New in v0.12: `LDA (R14)+`** loads from sample RAM through the same pointer as `STORE` (section 3.3). It replaces `STOREA`, which stored a byte and added it to ACC, and has its opcode, `$CD`, now without an operand.
+- **New in v0.12: `LDA (R14)+`** loads from sample RAM through the same pointer as `STORE` (section 3.3). It replaces `STOREA`, which stored a byte and added it to ACC, and needs no operand.
 - **New in v0.13: `SPLIT`** takes a byte apart into its two nibbles, and **`MUL`** multiplies two bytes (section 3.2).
+- **New in v0.14: the opcodes are regrouped** by what follows them (section 3), and there is an `RSUB #x`. Programs assembled for an earlier version must be assembled again; their size and addresses stay the same.
 - Logic measured with yosys (section 10).
 
-Items marked **[open]** still need a decision. copper_pain_points.md lists what got in the way of the first programs, with further proposals.
+copper_pain_points.md lists what got in the way of the first programs, with further proposals.
 
 ## 1. Overview
 
@@ -77,7 +78,22 @@ The first byte is the opcode. The three most common instructions keep a 6-bit va
 | `10` | `REF` | instruction count − 1 |
 | `11` | all the others | which one |
 
-The `11` codes have no further system. `SIGNAL`, `FORK` and `KILL` have a signal or thread number in the low 3 bits, and most of the arithmetic is at `$F0` and up, but later instructions took whatever codes were free.
+The `11` codes are grouped by what follows them:
+
+| Codes | Followed by | Instructions, in order |
+|---|---|---|
+| `$C0-$C7` | one byte | `LDA`, `ADD`, `SUB`, `RSUB`, each with `#x` and then with `Rn` |
+| `$C8-$CF` | one byte | `MOVA`, `STA`, `STORE`, `INC`, `BASE`, `SPLIT`, `WAITL`, `MUL` |
+| `$D0-$D5` | nothing | `LOCK`, `UNLOCK`, `RET`, `STOP`, `LDA TICK`, `LDA (R14)+` |
+| `$D6-$D7` | `ii mm` | `WAITBIT`, `WAITCLR` |
+| `$D8-$DF` | nothing | `SIGNAL s`: the signal is the low 3 bits |
+| `$E0-$E7` | `lo hi` | `FORK t`: the thread is the low 3 bits |
+| `$E8-$EF` | nothing | `KILL t`: the same |
+| `$F0-$F7` | `lo hi` | `JUMP`, `CALL`, `JZ`, `JNZ`, `JC`, `JNC`, `LDT`, reserved |
+| `$F8-$FF` | `lo hi nn` | `DJNZ`, `REFL`, `JZ Rn`, `JNZ Rn`, reserved, reserved, `LDT Rn`, reserved |
+
+- In `$C0-$CF`, bit 0 says whether the byte is a register: the odd codes take an `Rn`.
+- In `$F0-$FF`, bit 3 adds a third byte. `JZ`, `JNZ` and `LDT` with an `Rn` are the plain instruction plus 8.
 
 **I/O addresses and registers** are separate things, and an operand is one or the other:
 
@@ -98,20 +114,20 @@ In the encodings, `ii` is the byte with `io`, and `lo hi` a 16-bit sample RAM ad
 | `00iiiiii vv` | 2 | `MOVE io, v` | `IO[base + io] = v` (io = 0–63) |
 | `01nnnnnn` | 1 | `WAIT n` | Wait `n` ticks (1–64; the field holds `n−1`) |
 | `10nnnnnn lo hi` | 3 | `REF addr, n` | Execute the `n` instructions (1–64; field `n−1`) at `addr`, then continue after the `REF` |
-| `11000000 nn` | 2 | `BASE n` | Set this thread's I/O base to `n` |
-| `11000001` | 1 | `LOCK` | The slice no longer ends at the budget, nor at a freeze (section 4) |
-| `11000010` | 1 | `UNLOCK` | Ends `LOCK` |
-| `11000100 nn` | 2 | `WAITL n` | Wait `n` ticks (1–256; field `n−1`) |
-| `11000101 lo hi nn` | 4 | `REFL addr, n` | Like `REF`, `n` instructions (1–256; field `n−1`) |
-| `11000110 lo hi` | 3 | `JUMP addr` | Continue at `addr` |
-| `11000111 lo hi` | 3 | `CALL addr` | Push the return address; continue at `addr` until `RET` |
-| `11001000` | 1 | `RET` | Return from `CALL` |
-| `1100101p ii mm` | 3 | `WAITBIT io, m` (p=0) / `WAITCLR io, m` (p=1) | Stall while `(IO[base + io] & m) != 0` (p=0) or `== 0` (p=1) |
-| `11001100 ii` | 2 | `STORE io` | `RAM[R15:R14] = IO[base + io]`, then `R15:R14 += 1` (section 3.3) |
-| `11010sss` | 1 | `SIGNAL s` | Set signal flag `s` (0–7); IRQ if enabled (section 6) |
+| `11001100 nn` | 2 | `BASE n` | Set this thread's I/O base to `n` |
+| `11010000` | 1 | `LOCK` | The slice no longer ends at the budget, nor at a freeze (section 4) |
+| `11010001` | 1 | `UNLOCK` | Ends `LOCK` |
+| `11001110 nn` | 2 | `WAITL n` | Wait `n` ticks (1–256; field `n−1`) |
+| `11111001 lo hi nn` | 4 | `REFL addr, n` | Like `REF`, `n` instructions (1–256; field `n−1`) |
+| `11110000 lo hi` | 3 | `JUMP addr` | Continue at `addr` |
+| `11110001 lo hi` | 3 | `CALL addr` | Push the return address; continue at `addr` until `RET` |
+| `11010010` | 1 | `RET` | Return from `CALL` |
+| `1101011p ii mm` | 3 | `WAITBIT io, m` (p=0) / `WAITCLR io, m` (p=1) | Stall while `(IO[base + io] & m) != 0` (p=0) or `== 0` (p=1) |
+| `11001010 ii` | 2 | `STORE io` | `RAM[R15:R14] = IO[base + io]`, then `R15:R14 += 1` (section 3.3) |
+| `11011sss` | 1 | `SIGNAL s` | Set signal flag `s` (0–7); IRQ if enabled (section 6) |
 | `11100ttt lo hi` | 3 | `FORK t, addr` | Start thread `t` at `addr` with this thread's base (restarts it if running) |
 | `11101ttt` | 1 | `KILL t` | Stop thread `t` |
-| `11111111` | 1 | `STOP` | Stop this thread |
+| `11010011` | 1 | `STOP` | Stop this thread |
 
 `IO[...]` is a read or write of that I/O address, after the rules of section 2.
 
@@ -119,29 +135,30 @@ In the encodings, `ii` is the byte with `io`, and `lo hi` a 16-bit sample RAM ad
 
 | Encoding | Bytes | Instruction | Meaning |
 |---|---|---|---|
-| `11110000 ii` | 2 | `MOVA io` | `IO[base + io] = ACC` |
-| `11110001 nn` | 2 | `STA Rn` | `Rn = ACC` |
-| `11110010 xx` | 2 | `LDA #x` | `ACC = x` |
-| `11110011 nn` | 2 | `LDA Rn` | `ACC = Rn` |
-| `11001101` | 1 | `LDA (R14)+` | `ACC = RAM[R15:R14]`, then `R15:R14 += 1` (section 3.3) |
-| `11110100 xx` | 2 | `ADD #x` | `ACC += x`; C = carry out |
-| `11110101 nn` | 2 | `ADD Rn` | `ACC += Rn`; C = carry out |
-| `11110110 xx` | 2 | `SUB #x` | `ACC -= x`; C = borrow (1 if ACC was below x) |
-| `11110111 nn` | 2 | `SUB Rn` | `ACC -= Rn`; C = borrow |
-| `11001111 nn` | 2 | `RSUB Rn` | `ACC = Rn - ACC`; C = borrow (1 if Rn was below ACC) |
-| `11001110 nn` | 2 | `INC Rn` | `Rn += 1`; ACC and C stay |
-| `11000011 nn` | 2 | `SPLIT Rn` | `Rn = ACC >> 4`, `ACC = ACC & 15`: the high nibble and the low one |
-| `11001001 nn` | 2 | `MUL Rn` | `Rn:ACC = ACC * Rn`, unsigned: the high byte of the product goes to `Rn`, the low one to ACC |
-| `11111110` | 1 | `LDA TICK` | `ACC` = the tick counter (section 5) |
-| `11111000 lo hi` | 3 | `LDT addr` | `ACC = RAM[addr + ACC]` (16-bit address, ACC added unsigned) |
-| `11011000 lo hi nn` | 4 | `LDT addr, Rn` | `ACC = RAM[addr + Rn]` (the same, with Rn as the index) |
-| `11111001 lo hi` | 3 | `JZ addr` | Jump if ACC = 0 |
-| `11111010 lo hi` | 3 | `JNZ addr` | Jump if ACC ≠ 0 |
-| `11011001 lo hi nn` | 4 | `JZ addr, Rn` | `ACC = Rn`; jump if it is 0 |
-| `11011010 lo hi nn` | 4 | `JNZ addr, Rn` | `ACC = Rn`; jump if it isn't 0 |
-| `11111011 lo hi` | 3 | `JC addr` | Jump if C = 1 |
-| `11111100 lo hi` | 3 | `JNC addr` | Jump if C = 0 |
-| `11111101 lo hi nn` | 4 | `DJNZ addr, Rn` | `Rn -= 1`; jump if Rn ≠ 0 |
+| `11001000 ii` | 2 | `MOVA io` | `IO[base + io] = ACC` |
+| `11001001 nn` | 2 | `STA Rn` | `Rn = ACC` |
+| `11000000 xx` | 2 | `LDA #x` | `ACC = x` |
+| `11000001 nn` | 2 | `LDA Rn` | `ACC = Rn` |
+| `11010101` | 1 | `LDA (R14)+` | `ACC = RAM[R15:R14]`, then `R15:R14 += 1` (section 3.3) |
+| `11000010 xx` | 2 | `ADD #x` | `ACC += x`; C = carry out |
+| `11000011 nn` | 2 | `ADD Rn` | `ACC += Rn`; C = carry out |
+| `11000100 xx` | 2 | `SUB #x` | `ACC -= x`; C = borrow (1 if ACC was below x) |
+| `11000101 nn` | 2 | `SUB Rn` | `ACC -= Rn`; C = borrow |
+| `11000110 xx` | 2 | `RSUB #x` | `ACC = x - ACC`; C = borrow (1 if x was below ACC) |
+| `11000111 nn` | 2 | `RSUB Rn` | `ACC = Rn - ACC`; C = borrow (1 if Rn was below ACC) |
+| `11001011 nn` | 2 | `INC Rn` | `Rn += 1`; ACC and C stay |
+| `11001101 nn` | 2 | `SPLIT Rn` | `Rn = ACC >> 4`, `ACC = ACC & 15`: the high nibble and the low one |
+| `11001111 nn` | 2 | `MUL Rn` | `Rn:ACC = ACC * Rn`, unsigned: the high byte of the product goes to `Rn`, the low one to ACC |
+| `11010100` | 1 | `LDA TICK` | `ACC` = the tick counter (section 5) |
+| `11110110 lo hi` | 3 | `LDT addr` | `ACC = RAM[addr + ACC]` (16-bit address, ACC added unsigned) |
+| `11111110 lo hi nn` | 4 | `LDT addr, Rn` | `ACC = RAM[addr + Rn]` (the same, with Rn as the index) |
+| `11110010 lo hi` | 3 | `JZ addr` | Jump if ACC = 0 |
+| `11110011 lo hi` | 3 | `JNZ addr` | Jump if ACC ≠ 0 |
+| `11111010 lo hi nn` | 4 | `JZ addr, Rn` | `ACC = Rn`; jump if it is 0 |
+| `11111011 lo hi nn` | 4 | `JNZ addr, Rn` | `ACC = Rn`; jump if it isn't 0 |
+| `11110100 lo hi` | 3 | `JC addr` | Jump if C = 1 |
+| `11110101 lo hi` | 3 | `JNC addr` | Jump if C = 0 |
+| `11111000 lo hi nn` | 4 | `DJNZ addr, Rn` | `Rn -= 1`; jump if Rn ≠ 0 |
 
 - Only `ADD`, `SUB` and `RSUB` change C. `LDA`, `STA`, `LDT`, `INC` and the rest leave it alone.
 - `LDT`, `JZ` and `JNZ` with an `Rn` do what `LDA Rn` and the plain instruction do, in one instruction.
@@ -218,7 +235,7 @@ These stop the thread and set its error flag:
 - stack overflow (a 9th level);
 - `RET` with an empty stack;
 - a `STORE` or `LDA (R14)+` pointer in the context area;
-- a reserved opcode: `$DB-$DF`.
+- a reserved opcode: `$F7`, `$FC`, `$FD` or `$FF`.
 
 There are no timeouts: a `WAITBIT` on a bit that never changes stalls its thread until it is stopped.
 
@@ -234,7 +251,7 @@ There are no timeouts: a `WAITBIT` on a bit that never changes stalls its thread
 - **A stalled `WAITBIT`** saves the thread and retries on its next turn, so each poll costs a context switch. Wait for several bytes at a time rather than one (section 9).
 - **`LOCK`** lets a slice run past the budget and past a freeze, until `UNLOCK`. A `WAIT` or a stall still ends the slice, and with it the lock. Use it to keep a multi-register sequence together; it isn't needed for AMY flow control, which the bus handles (section 2).
 - **On a tick,** the wait counter of every waiting thread is counted down: one read and maybe one write of its context byte. A thread whose counter was already 0 becomes ready.
-- **Sample RAM.** The copper takes the RAM in every clock nobody else needs it: no CPU access, no sample DMA, no ADPCM fetch. An access takes 3 clocks.
+- **Sample RAM.** The copper takes the RAM in every clock nobody else needs it: no CPU access, no sample DMA, no ADPCM fetch. An access takes 3 clocks. While the sample engine records (SAMREC not 0, only in builds with recording), it gets no RAM at all, so every thread stands still until the recording ends.
 - **Register bus.** An I/O access takes a free cycle of the internal register bus. The 6502 has priority, and its bus cycles are about 560 ns apart. A chip access costs 2 clocks more than a RAM access.
 - **Typical costs,** uncontended: `MOVE` about 10 clocks, an `Rn` operand 3 more, `STORE` about 26, `LDA (R14)+` about 20. A context switch saves and loads 6 bytes. A busy tick of a few hundred instructions takes well under a millisecond.
 
@@ -285,7 +302,7 @@ Ten registers at the free end of the SAMPLE block:
 - **Run and freeze.** With run = 0, each thread stops at its next instruction outside a `LOCK`. `CCTRL` bit 5 reads 1 once run is 0 and no thread is loaded. At that point the 6502 may write the chips itself, without landing in the middle of a locked sequence. Setting run = 1 resumes every thread where it was.
 - **`STOPALL`** stops every thread, clears the error and signal flags, empties the start latch and resets the `CPARAM` count. Power-on does the same. Nothing in PokeyMAX sees an Atari reset, so software writes `STOPALL` before uploading or starting programs.
 
-**IRQ.** The copper uses the sample engine's IRQ registers, whose bits 4–7 were free. Bit 4 of SAMIRQEN (`$D291`) enables the copper IRQ. Bit 4 of SAMIRQACT (`$D292`) reads 1 while any signal flag is set and the IRQ is enabled. `CSIG` says which `SIGNAL`s fired. Unlike the end-of-sample bits it isn't latched: a handler reads `CSIG` and writes the same value back, which clears the flags it saw, and the IRQ ends when no flag is left. Another flag that is set after the read stays set and keeps the IRQ on. The same flag set again between the read and the write merges with the first, since a flag doesn't count, so clear the flags before doing the work they ask for. A `SIGNAL` in the clock of the write or later sets its flag again. Writing 0 to SAMIRQACT bit 4 clears all the flags at once, including any not yet read, so write 1 there when acknowledging a sample IRQ. **[open]** Individual enables for the eight flags.
+**IRQ.** The copper uses the sample engine's IRQ registers, whose bits 4–7 were free. Bit 4 of SAMIRQEN (`$D291`) enables the copper IRQ. Bit 4 of SAMIRQACT (`$D292`) reads 1 while any signal flag is set and the IRQ is enabled. `CSIG` says which `SIGNAL`s fired. Unlike the end-of-sample bits it isn't latched: a handler reads `CSIG` and writes the same value back, which clears the flags it saw, and the IRQ ends when no flag is left. Another flag that is set after the read stays set and keeps the IRQ on. The same flag set again between the read and the write merges with the first, since a flag doesn't count, so clear the flags before doing the work they ask for. A `SIGNAL` in the clock of the write or later sets its flag again. Writing 0 to SAMIRQACT bit 4 clears all the flags at once, including any not yet read, so write 1 there when acknowledging a sample IRQ. There is one enable for all eight flags; `$D29F` is free if they ever need one each.
 
 **Feature flags.** The configuration window is 32 bytes: writing `$3F` to CONFIG maps it into `$D210-$D22F`.
 
@@ -401,13 +418,14 @@ The next ones went through GHDL's Verilog output, which gives other totals, so v
 | with `SPLIT` | 1477 | 380 |
 | with `MUL` (v0.13), and one 9-bit embedded multiplier | 1513 | 380 |
 
+Regrouping the opcodes (v0.14) makes no real difference: yosys gives 1,652 logic cells after it and 1,664 before, counted another way than in the table.
+
 Quartus, the whole `full_quad` build with `SPLIT` and `MUL`: 15,254 of 15,840 LEs, against 15,326 in the build before. The combinational functions went up by 28, the registers by 1 and the 9-bit multipliers from 55 to 56; the fitter packed the rest better.
 
 - No M9K: all thread state is in sample RAM.
 - Yosys maps muxes and state machines less tightly than Quartus, so these are upper bounds; the Quartus fitter report for the `full_quad` build is the real figure.
 - v0.4's estimate of 410–590 LEs was for the copper before copper++.
-- `STORE` and `LDA (R14)+` share three states, which add sources to `wv_next`, `o1_next`/`o2_next`, `idx_next` and the RAM offset mux. If space is tight:
-  - fold them into the existing `st_reg`/`st_regw` states. **[open]**
+- `STORE` and `LDA (R14)+` share three states of their own. If space is ever tight, they could be folded into `st_reg` and `st_regw`.
 
 ## 11. Tools and tests
 

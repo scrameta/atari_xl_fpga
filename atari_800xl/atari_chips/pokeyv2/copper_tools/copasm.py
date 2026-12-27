@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""copasm.py - an assembler for the PokeyMAX copper (sample/copper_spec.md v0.13). See copasm.md.
+"""copasm.py - an assembler for the PokeyMAX copper (sample/copper_spec.md v0.14). See copasm.md.
 
   python3 copasm.py prog.cop -o prog.bin [-l prog.lst] [-s prog.inc] [-I DIR] [-D NAME=VALUE]
 
@@ -17,18 +17,18 @@ import sys, os, re, argparse
 #   (R14)+                 the same, where R14 can be a name for it
 OPCODES = [
     ('MOVE', 'io6,byte', 0x00), ('WAIT', 'count6', 0x40), ('REF', 'addr,count6', 0x80),
-    ('BASE', 'byte', 0xC0), ('LOCK', '', 0xC1), ('UNLOCK', '', 0xC2), ('WAITL', 'count8', 0xC4),
-    ('REFL', 'addr,count8', 0xC5), ('JUMP', 'addr', 0xC6), ('CALL', 'addr', 0xC7), ('RET', '', 0xC8),
-    ('WAITBIT', 'io,byte', 0xCA), ('WAITCLR', 'io,byte', 0xCB),
-    ('STORE', 'io', 0xCC), ('INC', 'Rn', 0xCE), ('RSUB', 'Rn', 0xCF),
-    ('SIGNAL', 'thread', 0xD0), ('FORK', 'thread,addr', 0xE0), ('KILL', 'thread', 0xE8),
-    ('MOVA', 'io', 0xF0), ('STA', 'Rn', 0xF1),
-    ('LDA', '#byte', 0xF2), ('LDA', 'Rn', 0xF3), ('LDA', 'TICK', 0xFE), ('LDA', '(R14)+', 0xCD),
-    ('SPLIT', 'Rn', 0xC3), ('MUL', 'Rn', 0xC9),
-    ('ADD', '#byte', 0xF4), ('ADD', 'Rn', 0xF5), ('SUB', '#byte', 0xF6), ('SUB', 'Rn', 0xF7),
-    ('LDT', 'addr', 0xF8), ('LDT', 'addr,Rn', 0xD8),
-    ('JZ', 'addr', 0xF9), ('JZ', 'addr,Rn', 0xD9), ('JNZ', 'addr', 0xFA), ('JNZ', 'addr,Rn', 0xDA),
-    ('JC', 'addr', 0xFB), ('JNC', 'addr', 0xFC), ('DJNZ', 'addr,Rn', 0xFD), ('STOP', '', 0xFF)]
+    ('BASE', 'byte', 0xCC), ('LOCK', '', 0xD0), ('UNLOCK', '', 0xD1), ('WAITL', 'count8', 0xCE),
+    ('REFL', 'addr,count8', 0xF9), ('JUMP', 'addr', 0xF0), ('CALL', 'addr', 0xF1), ('RET', '', 0xD2),
+    ('WAITBIT', 'io,byte', 0xD6), ('WAITCLR', 'io,byte', 0xD7),
+    ('STORE', 'io', 0xCA), ('INC', 'Rn', 0xCB), ('RSUB', '#byte', 0xC6), ('RSUB', 'Rn', 0xC7),
+    ('SIGNAL', 'thread', 0xD8), ('FORK', 'thread,addr', 0xE0), ('KILL', 'thread', 0xE8),
+    ('MOVA', 'io', 0xC8), ('STA', 'Rn', 0xC9),
+    ('LDA', '#byte', 0xC0), ('LDA', 'Rn', 0xC1), ('LDA', 'TICK', 0xD4), ('LDA', '(R14)+', 0xD5),
+    ('SPLIT', 'Rn', 0xCD), ('MUL', 'Rn', 0xCF),
+    ('ADD', '#byte', 0xC2), ('ADD', 'Rn', 0xC3), ('SUB', '#byte', 0xC4), ('SUB', 'Rn', 0xC5),
+    ('LDT', 'addr', 0xF6), ('LDT', 'addr,Rn', 0xFE),
+    ('JZ', 'addr', 0xF2), ('JZ', 'addr,Rn', 0xFA), ('JNZ', 'addr', 0xF3), ('JNZ', 'addr,Rn', 0xFB),
+    ('JC', 'addr', 0xF4), ('JNC', 'addr', 0xF5), ('DJNZ', 'addr,Rn', 0xF8), ('STOP', '', 0xD3)]
 RANGES = {'io6': (0, 63), 'io': (0, 255), 'byte': (-128, 255), '#byte': (-128, 255), 'thread': (0, 7),
           'count6': (1, 64), 'count8': (1, 256), 'addr': (0, 0xFFFF)}
 FORMS = {}

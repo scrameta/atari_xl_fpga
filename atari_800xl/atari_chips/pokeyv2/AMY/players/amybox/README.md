@@ -76,7 +76,7 @@ make                                         # mkinst.py, copgen.py, cl65: build
 make check                                   # CANTINA through the copper and chip models, against the engine version
 ```
 
-It needs AMY Rev C at 8.192 MHz and the copper with copper++ (spec v0.11), 64 KiB sample RAM. AMY is expected
+It needs AMY Rev C at 8.192 MHz and the copper with copper++ (spec v0.14), 64 KiB sample RAM. AMY is expected
 at `$D2C0`.
 
 ## How it was checked

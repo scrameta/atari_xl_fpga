@@ -34,10 +34,10 @@ architecture sim of tb_copper_tick is
   type mem_t is array (0 to 65535) of std_logic_vector(7 downto 0);
   signal mem : mem_t := (16#1000# => x"00", 16#1001# => x"55",                      -- MOVE 0,$55
                          16#1002# => x"40",                                         -- WAIT 1
-                         16#1003# => x"C6", 16#1004# => x"00", 16#1005# => x"10",   -- JUMP $1000
-                         16#1100# => x"FE", 16#1101# => x"F0", 16#1102# => x"00",   -- LDA TICK; MOVA 0
+                         16#1003# => x"F0", 16#1004# => x"00", 16#1005# => x"10",   -- JUMP $1000
+                         16#1100# => x"D4", 16#1101# => x"C8", 16#1102# => x"00",   -- LDA TICK; MOVA 0
                          16#1103# => x"40",                                         -- WAIT 1
-                         16#1104# => x"C6", 16#1105# => x"00", 16#1106# => x"11",   -- JUMP $1100
+                         16#1104# => x"F0", 16#1105# => x"00", 16#1106# => x"11",   -- JUMP $1100
                          others => x"00");
 begin
   clk <= not clk after TCLK / 2 when not done else '0';

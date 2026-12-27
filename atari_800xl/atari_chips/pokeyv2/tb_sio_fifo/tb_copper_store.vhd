@@ -148,45 +148,45 @@ begin
   begin
     -- program 1 at $1000: 40 x STORE $0D into $20F0.. (R14/R15 carry at $2100), then a
     -- second pass with LDA (R14)+ for SIO's checksum, into R1
-    poke(16#1000#, x"F2F0" & x"F10E" &    -- LDA #$F0, STA R14
-                    x"F220" & x"F10F" &    -- LDA #$20, STA R15
-                    x"F228" & x"F100" &    -- LDA #40, STA R0
-                    x"CC0D" &              -- $100C: STORE $0D
-                    x"FD0C1000" &          -- DJNZ $100C, R0
-                    x"F2F0" & x"F10E" &    -- $1012: LDA #$F0, STA R14
-                    x"F220" & x"F10F" &    -- LDA #$20, STA R15
-                    x"F228" & x"F100" &    -- LDA #40, STA R0
-                    x"F200" & x"F101" &    -- LDA #0, STA R1
-                    x"CD" &                -- $1022: LDA (R14)+
-                    x"F501" &              -- ADD R1
-                    x"FC2A10" &            -- JNC $102A
-                    x"F401" &              -- ADD #1
-                    x"F101" &              -- $102A: STA R1
-                    x"FD221000" &          -- DJNZ $1022, R0
-                    x"FF");                -- STOP
+    poke(16#1000#, x"C0F0" & x"C90E" &    -- LDA #$F0, STA R14
+                    x"C020" & x"C90F" &    -- LDA #$20, STA R15
+                    x"C028" & x"C900" &    -- LDA #40, STA R0
+                    x"CA0D" &              -- $100C: STORE $0D
+                    x"F80C1000" &          -- DJNZ $100C, R0
+                    x"C0F0" & x"C90E" &    -- $1012: LDA #$F0, STA R14
+                    x"C020" & x"C90F" &    -- LDA #$20, STA R15
+                    x"C028" & x"C900" &    -- LDA #40, STA R0
+                    x"C000" & x"C901" &    -- LDA #0, STA R1
+                    x"D5" &                -- $1022: LDA (R14)+
+                    x"C301" &              -- ADD R1
+                    x"F52A10" &            -- JNC $102A
+                    x"C201" &              -- ADD #1
+                    x"C901" &              -- $102A: STA R1
+                    x"F8221000" &          -- DJNZ $1022, R0
+                    x"D3");                -- STOP
     -- program 5 at $1400: LDA (R14)+ keeps C, both ways, over a page boundary; then out by MOVA
-    poke(16#1400#, x"F2FF" & x"F10E" & x"F230" & x"F10F" &   -- R15:R14 = $30FF
-                    x"F200" & x"F601" &    -- LDA #0, SUB #1 (C = 1)
-                    x"CD" & x"F102" &      -- LDA (R14)+, STA R2
-                    x"FC1F14" &            -- JNC $141F
-                    x"F400" &              -- $1412: ADD #0 (C = 0)
-                    x"CD" & x"F103" &      -- LDA (R14)+, STA R3
-                    x"FB1F14" &            -- JC $141F
-                    x"CD" & x"F020" &      -- $141A: LDA (R14)+, MOVA $20
-                    x"FF" & x"0000" &      -- $141D: STOP
-                    x"C8");                -- RET: an error
+    poke(16#1400#, x"C0FF" & x"C90E" & x"C030" & x"C90F" &   -- R15:R14 = $30FF
+                    x"C000" & x"C401" &    -- LDA #0, SUB #1 (C = 1)
+                    x"D5" & x"C902" &      -- LDA (R14)+, STA R2
+                    x"F51F14" &            -- JNC $141F
+                    x"C200" &              -- $1412: ADD #0 (C = 0)
+                    x"D5" & x"C903" &      -- LDA (R14)+, STA R3
+                    x"F41F14" &            -- JC $141F
+                    x"D5" & x"C820" &      -- $141A: LDA (R14)+, MOVA $20
+                    x"D3" & x"0000" &      -- $141D: STOP
+                    x"D2");                -- RET: an error
     -- program 6 at $1500: LDA (R14)+ at $0200, the first free byte, into R2; then at $01FF: error
-    poke(16#1500#, x"F200" & x"F10E" & x"F202" & x"F10F" & x"CD" & x"F102" &
-                    x"F2FF" & x"F10E" & x"F201" & x"F10F" & x"F207" & x"CD" & x"F103" & x"FF");
+    poke(16#1500#, x"C000" & x"C90E" & x"C002" & x"C90F" & x"D5" & x"C902" &
+                    x"C0FF" & x"C90E" & x"C001" & x"C90F" & x"C007" & x"D5" & x"C903" & x"D3");
     -- program 7 at $1600: LDA (R14)+ at $FFFF, and after the wrap: error
-    poke(16#1600#, x"F2FF" & x"F10E" & x"F10F" & x"CD" & x"F102" & x"CD" & x"F103" & x"FF");
+    poke(16#1600#, x"C0FF" & x"C90E" & x"C90F" & x"D5" & x"C902" & x"D5" & x"C903" & x"D3");
     -- program 2 at $1100: STORE with the pointer in the context area: error
-    poke(16#1100#, x"F200" & x"F10E" & x"F201" & x"F10F" & x"CC0D" & x"FF");
+    poke(16#1100#, x"C000" & x"C90E" & x"C001" & x"C90F" & x"CA0D" & x"D3");
     -- program 4 at $1300: one STORE at $FE00, one at $FFFF, and one after the wrap: error
-    poke(16#1300#, x"F200" & x"F10E" & x"F2FE" & x"F10F" & x"CC0D" &
-                    x"F2FF" & x"F10E" & x"F2FF" & x"F10F" & x"CC0D" & x"CC0D" & x"FF");
+    poke(16#1300#, x"C000" & x"C90E" & x"C0FE" & x"C90F" & x"CA0D" &
+                    x"C0FF" & x"C90E" & x"C0FF" & x"C90F" & x"CA0D" & x"CA0D" & x"D3");
     -- program 3 at $1200: STORE from a protected address ($0C): stores 0, no bus read
-    poke(16#1200#, x"F200" & x"F10E" & x"F230" & x"F10F" & x"CC0C" & x"FF");
+    poke(16#1200#, x"C000" & x"C90E" & x"C030" & x"C90F" & x"CA0C" & x"D3");
     mem(16#3000#) := x"AA";
 
     tick(10);
@@ -274,15 +274,15 @@ begin
 
     report "6. speed, clocks an instruction";
     for k in 0 to 2 loop                       -- 64 of one instruction, after setting the pointer; then a loop
-      poke(16#1800#, x"F200" & x"F10E" & x"F240" & x"F10F" & x"BF0019" & x"D0" & x"FF");
+      poke(16#1800#, x"C000" & x"C90E" & x"C040" & x"C90F" & x"BF0019" & x"D8" & x"D3");
       if k = 2 then                            -- the checksum loop of program 1, over 128 bytes
-        poke(16#1808#, x"F280" & x"F100" & x"F200" & x"F101" &
-                        x"CD" & x"F501" & x"FC1818" & x"F401" & x"F101" & x"FD101800" & x"D0" & x"FF");
+        poke(16#1808#, x"C080" & x"C900" & x"C000" & x"C901" &
+                        x"D5" & x"C301" & x"F51818" & x"C201" & x"C901" & x"F8101800" & x"D8" & x"D3");
         for i in 0 to 127 loop mem(16#4000# + i) := pat(i); end loop;
       end if;
       for i in 0 to 63 loop
-        if k = 0 then mem(16#1900# + i) := x"CD";
-        else mem(16#1900# + 2 * i) := x"CC"; mem(16#1901# + 2 * i) := x"0D"; end if;
+        if k = 0 then mem(16#1900# + i) := x"D5";
+        else mem(16#1900# + 2 * i) := x"CA"; mem(16#1901# + 2 * i) := x"0D"; end if;
       end loop;
       host(21, 3);
       cpu_addr <= std_logic_vector(to_unsigned(26, 5));      -- CSIG
