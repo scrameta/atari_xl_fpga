@@ -185,6 +185,7 @@ my %variants =
 				"cs1_bit" => 20,
 				"enable_covox" => 1,
 				"enable_sio_fifo" => 1,
+				"optimisearea" => 1,
 			},
 			"mono" =>
 			{
@@ -256,6 +257,7 @@ my %variants =
 				"a5_bit" => 2,
 				"gtia_audio_bit" => 3, 
 				"enable_sio_fifo" => 1,
+				"optimisearea" => 1,
 			},
 			"quad_covox_auto" =>
 			{
@@ -267,6 +269,7 @@ my %variants =
 				"a7_bit" => 3, 
 				"enable_covox" => 1,
 				"enable_sio_fifo" => 1,
+				"optimisearea" => 1,
 			},
 		},
 		"10M08SCU169C8G" =>
@@ -459,8 +462,8 @@ my %variants =
 				"enable_covox" => 0,
 				"enable_sample" => 0,
 				"enable_flash" => 1,
-				"enable_spdif" => 1,
-				"enable_ps2" => 1,
+				"enable_spdif" => 0,  # no room beside the FIFO
+				"enable_ps2" => 0,  # no room beside the FIFO
 				"pll_v2" => 0,
 				"a4_bit" => 1,
 				"a5_bit" => 2,
@@ -482,8 +485,8 @@ my %variants =
 				"enable_covox" => 1,
 				"enable_sample" => 0,
 				"enable_flash" => 1,
-				"enable_spdif" => 1,
-				"enable_ps2" => 1,
+				"enable_spdif" => 0,  # no room beside the FIFO
+				"enable_ps2" => 0,  # no room beside the FIFO
 				"pll_v2" => 0,
 				"a4_bit" => 1,
 				"a5_bit" => 2,
