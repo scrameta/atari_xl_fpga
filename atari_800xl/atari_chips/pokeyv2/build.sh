@@ -1,7 +1,14 @@
 #!/usr/bin/perl -w
 use strict;
 
+# ./build.sh [variant regex] [cores built at the same time, default 1]
+# e.g. ./build.sh pokeymax_v4 4
 my $wanted_variant = shift @ARGV;
+my $jobs = shift @ARGV;
+$jobs = 1 if (not defined $jobs);
+die "Usage: $0 [variant regex] [jobs]\n" unless ($jobs =~ /^[1-9][0-9]*$/);
+$| = 1;
+my $running = 0;
 
 my $name="eclaireXL";
 
@@ -1464,6 +1471,13 @@ foreach my $typeboard (sort keys %variants)
 			{
 				next unless ($dir =~ /$wanted_variant/);
 			}
+			# Wait for a free slot. The files up to the fork are made in this directory, one core at a time.
+			if ($running >= $jobs)
+			{
+				wait();
+				$running--;
+			}
+
 			print "Building $versioncode $name of $typeboard into $dir\n";
 
 			`rm -f init*.bin`;
@@ -1512,6 +1526,15 @@ foreach my $typeboard (sort keys %variants)
 			`cp -r fir_buffer* $dir`;
 			`cp -r audio_sig* $dir`;
 			`mv  *.hex $dir`;
+
+			# From here on everything is in $dir, so it can run beside the other cores
+			my $pid = fork();
+			die "fork failed: $!" if (not defined $pid);
+			if ($pid)
+			{
+				$running++;
+				next;
+			}
 		
 			chdir $dir;
 		
@@ -1601,9 +1624,16 @@ foreach my $typeboard (sort keys %variants)
 				`../makeflash $fpgasizenum $versioncode output_files/core.bin`;
 			}
 		
-			chdir "..";
+			my $status = `grep -h "Flow Status" output_files/$type.flow.rpt 2> /dev/null`;
+			$status =~ s/^[;\s]*Flow Status\s*;\s*//;
+			$status =~ s/[;\s]*$//;
+			$status = "no flow report, see build.log" if ($status eq "");
+			print "Done $dir: $status\n";
+			exit 0;
 		}
 	}
 }
+
+while (wait() != -1) {}
 
 
