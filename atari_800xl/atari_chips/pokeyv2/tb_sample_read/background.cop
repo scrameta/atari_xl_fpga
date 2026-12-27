@@ -1,0 +1,18 @@
+; The copper's side of tb_sample_read: it never stops writing and reading sample RAM (in a page kept
+; in the RAMs' ninth bits, so each write takes 8 clocks), and reads RAMDATAINC, which must not step
+; the 6502's address.
+RAMADDRL   = $84
+RAMDATAINC = $87
+
+        .org $0200
+start:  LDA  #$00
+        STA  R14
+        STA  R0
+        LDA  #$E0
+        STA  R15
+@loop:  STORE RAMDATAINC
+        STORE RAMADDRL
+        WAITCLR RAMDATAINC, $00         ; a read, always true
+        LDA  (R14)+
+        DJNZ @loop, R0
+        JUMP start
