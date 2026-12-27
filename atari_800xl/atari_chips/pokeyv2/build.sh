@@ -1531,6 +1531,12 @@ foreach my $typeboard (sort keys %variants)
 			{
 				`echo 'set_global_assignment -name OPTIMIZATION_MODE BALANCED' >>$type.qsf`;
 			}
+			# 10M08 with samples: the sample RAM and the FIFO need all 42 M9Ks. Quartus doesn't count them
+			# and puts the SID and DC blocker delay lines in RAM too, then can't place it.
+			if (int($fpgasize)==8 and exists $spec->{"enable_sample"} and $spec->{"enable_sample"}==1)
+			{
+				`echo 'set_global_assignment -name AUTO_SHIFT_REGISTER_RECOGNITION OFF' >>$type.qsf`;
+			}
 		
 			#Synthesize
 			`quartus_sh --flow compile $type > build.log 2> build.err`;
