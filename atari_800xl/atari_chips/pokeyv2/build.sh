@@ -185,7 +185,7 @@ my %variants =
 				"cs1_bit" => 20,
 				"enable_covox" => 1,
 				"enable_sio_fifo" => 1,
-				"optimisearea" => 1,
+				"optimisearea" => 2,
 			},
 			"mono" =>
 			{
@@ -257,7 +257,7 @@ my %variants =
 				"a5_bit" => 2,
 				"gtia_audio_bit" => 3, 
 				"enable_sio_fifo" => 1,
-				"optimisearea" => 1,
+				"optimisearea" => 2,
 			},
 			"quad_covox_auto" =>
 			{
@@ -269,7 +269,7 @@ my %variants =
 				"a7_bit" => 3, 
 				"enable_covox" => 1,
 				"enable_sio_fifo" => 1,
-				"optimisearea" => 1,
+				"optimisearea" => 2,
 			},
 		},
 		"10M08SCU169C8G" =>
@@ -404,7 +404,7 @@ my %variants =
 				"a6_bit" => 3,
 				"a7_bit" => 19,  #use CS1
 				"cs1_bit" => 20, #force high
-				"optimisearea" => 1,
+				"optimisearea" => 2,
 				"sigmadelta_implementation" => 2,
 				"enable_sio_fifo" => 1,
 				"sample_ram_size" => 41984,  # 41K: the 42nd M9K is the SIO FIFO
@@ -473,7 +473,7 @@ my %variants =
 				"ps2dat_bit" => 8,
 				"ext_bits"=> 11,
 				"sigmadelta_implementation" => 2,
-				"optimisearea" => 1,
+				"optimisearea" => 2,
 				"enable_sio_fifo" => 1,
 			},
 			"stereo_psg_covox_auto" =>
@@ -501,7 +501,7 @@ my %variants =
 				"ext_bits"=> 11,
 				#"cs1_bit" => 20, #force high
 				"sigmadelta_implementation" => 2,
-				"optimisearea" => 1,
+				"optimisearea" => 2,
 				"enable_sio_fifo" => 1,
 			},
 		},
@@ -633,7 +633,7 @@ my %variants =
 				"enable_iox"=>0,
 				"enable_adc"=>0,
 				"pll_v2" => 0, 
-				"optimisearea" => 1,
+				"optimisearea" => 2,
 				"enable_sio_fifo" => 1,
 			},
 			"mono" =>
@@ -697,7 +697,7 @@ my %variants =
 				"adc_volume"=>3,
 				"sio_data_volume"=>2,
 				"pll_v2" => 0, 
-				"optimisearea" => 1,
+				"optimisearea" => 2,
 				"enable_sio_fifo" => 1,
 				"sample_ram_size" => 41984,  # 41K: the 42nd M9K is the SIO FIFO
 			},
@@ -1121,7 +1121,7 @@ my %variants =
 				"adc_audio_detect"=>1,
 				"sio_data_volume"=>2,
 				"pll_v2" => 0, 
-				"optimisearea" => 1,
+				"optimisearea" => 2,
 				"enable_sio_fifo" => 1,
 				"sample_ram_size" => 41984,  # 41K: the 42nd M9K is the SIO FIFO
 			},
@@ -1516,11 +1516,18 @@ foreach my $typeboard (sort keys %variants)
 			}
 			if (exists $spec->{"optimisearea"})
 			{
-	#			`echo 'set_global_assignment -name CYCLONEII_OPTIMIZATION_TECHNIQUE AREA' >>$type.qsf`;
 				`echo 'set_global_assignment -name OPTIMIZATION_MODE "Aggressive Area"' >>$type.qsf`;
 				`echo 'set_global_assignment -name AUTO_RESOURCE_SHARING ON' >>$type.qsf`;
 				# Pack unrelated registers into LEs with LUTs (fewer LABs)
 				`echo 'set_global_assignment -name QII_AUTO_PACKED_REGISTERS "MINIMIZE AREA WITH CHAINS"' >>$type.qsf`;
+
+				# 2: also in synthesis. OPTIMIZATION_MODE only changes the fitter: the synthesis
+				# report still says Balanced. Costs timing, so just for those that don't fit without.
+				if ($spec->{"optimisearea"} >= 2)
+				{
+					`echo 'set_global_assignment -name CYCLONEII_OPTIMIZATION_TECHNIQUE AREA' >>$type.qsf`;
+					`echo 'set_global_assignment -name REMOVE_REDUNDANT_LOGIC_CELLS ON' >>$type.qsf`;
+				}
 			}
 			else
 			{
