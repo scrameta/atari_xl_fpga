@@ -2198,7 +2198,7 @@ begin
 
 	if (addr_decoded4(7)='1') then
 		CONFIG_DO(5 downto 0) <= RESTRICT_CAPABILITY_REG(5 downto 0);
-		CONFIG_DO(7) <= '0';   -- 0: the window is 32 bytes, CAPABILITY2 is at $D220 (older cores read 1)
+		CONFIG_DO(7) <= to_sl(a5_bit=0);   -- 0: the window is 32 bytes, CAPABILITY2 is at $D220 (1: older cores, and boards without A5)
 	end if;
 
 	if (enable_routing=1) then
