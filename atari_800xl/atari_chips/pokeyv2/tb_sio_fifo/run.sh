@@ -1,5 +1,5 @@
 #!/bin/bash
-# GHDL (4.x) tests for the SIO receive FIFO, the copper's STORE, its tick, CKILL, calls, arithmetic and signal IRQ. Run from pokeyv2/.
+# GHDL (4.x) tests for the SIO receive FIFO, the copper's STORE and LDA (R14)+, its tick, CKILL, calls, arithmetic and signal IRQ. Run from pokeyv2/.
 set -eo pipefail
 W=${W:-/tmp/tb_sio_fifo}
 mkdir -p $W
