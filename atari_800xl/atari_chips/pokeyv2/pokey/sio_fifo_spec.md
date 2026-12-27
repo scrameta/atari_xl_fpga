@@ -1,6 +1,10 @@
-# PokeyMAX SIO receive FIFO — spec v0.6 (implemented)
+# PokeyMAX SIO receive FIFO — spec v0.7 (implemented)
 
 A receive FIFO on POKEY 1's serial input, so data can come into the Atari faster and survive DMA and interrupt latency. Receive only: SEROUT is unchanged.
+
+Changes from v0.6:
+
+- **On/off is a saved setting, on by default** (section 2.4): bit 6 of `$D210` and of config word 0, 0 = on. The border powers up at `$10`, as on Simius' board, or at `$00` when the setting is off. The settings list (section 9) isn't needed for this and is still not implemented.
 
 Changes from v0.5, after Simius' answers:
 
@@ -30,7 +34,7 @@ Changes from v0.2:
 Changes from v0.1:
 
 - **BASIC mode is controlled only by the border.** Border `$00` means the FIFO is never active (transparent). Software turns the FIFO on by writing a border to `$D20C`, so there is no separate enable bit (section 2).
-- **The power-up default border is a saved setting** (`SIOBORDER`, `$D21A`, stored in flash by pokeycfg). Users of software that relies on Simius' always-on default can set it there; the PokeyMAX default is `$00`, transparent (section 2.4).
+- **The power-up default border is a saved setting** (`SIOBORDER`, `$D21A`, stored in flash by pokeycfg). Users of software that relies on Simius' always-on default can set it there; the PokeyMAX default is `$00`, transparent (section 2.4). *(Superseded in v0.7.)*
 - **FAST mode is for custom software with matching peripheral firmware.** The software detects PokeyMAX and the peripheral, then sets up both ends itself, so there's no rate negotiation to standardise (section 5).
 - `SIOCTL` bits renumbered now that the enable bit is gone.
 
@@ -87,7 +91,7 @@ fifo_active = FAST RX
 | `$3F` | init (flush) | **opens the config window only, no flush** (otherwise opening the window mid-transfer would drop bytes) |
 | `$00–$7F` except `$3F` | init: flush the FIFO | flush; closes the config window |
 | `%10aaaaaa` | temporary border = `aaaaaa` | border := `aaaaaa`; closes the config window |
-| `%11aaaaaa` | default border = `aaaaaa` | default := `aaaaaa` and border := `aaaaaa`; closes the config window. This is the same register as `SIOBORDER`, so pokeycfg would save it if run afterwards; the write itself does not touch flash. |
+| `%11aaaaaa` | default border = `aaaaaa` | default := `aaaaaa` and border := `aaaaaa`; closes the config window. This is the same register as `SIOBORDER`, and it is not saved in flash. |
 
 - **The temporary border is kept until power-off or the next border write** (Simius). A flush doesn't change it; on PokeyMAX, reset means power-off.
 - **The default on Simius' board doesn't survive power-off.** It powers up at `$10`, and a `%11aaaaaa` write sets it to `aaaaaa` until power-off.
@@ -109,26 +113,34 @@ fifo_active = FAST RX
 - **SKSTAT bits 4 and 1** (serial in, shift register busy) still show the line and the shift register, not the FIFO.
 - **Flush** happens on a `$D20C` init write, on SKCTL init mode (bits 1:0 = 00), on `SIOCTL` bit 7, and on reset. SKRES does not flush.
 
-### 2.4 The saved default border
+### 2.4 The saved setting and the default border
+
+The FIFO has one saved setting, on or off:
+
+| Where | |
+|---|---|
+| `$D210` bit 6, config word 0 bit 6 | 0: on, the border powers up at `$10`. 1: off, it powers up at `$00` |
+
+- **0 means on**, because no core or pokeycfg has used the bit, so every board already configured has 0 there. After an update the FIFO is on without saving the settings again.
+- **Off is only the starting point.** Software can still turn the FIFO on with a border write.
+- **The core sets both borders only when the bit changes**, at power-up or on a `$D210` write. A program that writes `$D210` for another setting doesn't disturb a border set by software.
+- pokeycfg shows the setting when `CAPABILITY2` bit 3 is set. Without the FIFO the bit reads 0 and does nothing.
+- It needs `enable_flash = 1` to be saved, but not the copper or the sample engine.
 
 | Addr | Name | |
 |---|---|---|
-| `$D21A` | `SIOBORDER` | bits 5–0: the default border (read/write). A write also sets the current border. Reset value `$00` (transparent); the saved value comes from the settings list at power-up (section 9). |
+| `$D21A` | `SIOBORDER` | bits 5–0: the default border (read/write). A write also sets the current border. `$10` after power-up, or `$00` if the saved setting is off. The value itself is not saved. |
 
 - `$D21A` is config page 1, offset A, which is unused today. **[check]** whether sidmax uses it.
-- pokeycfg saves it as one pair, `$1A`, border. Useful values:
+- Useful values:
 
 | Border | FIFO active for |
 |---|---|
-| `$00` | never (transparent; the default) |
+| `$00` | never (transparent; the saved setting off) |
 | `$08` | `AUDF3` ≤ `$07`, about 64 kbaud and up |
-| `$10` | `AUDF3` ≤ `$0F`, about 41 kbaud and up (Simius' default on his new device) |
+| `$10` | `AUDF3` ≤ `$0F`, about 41 kbaud and up (the saved setting on, the default; also Simius' default on his new device) |
 
-- **[open] Which default pokeycfg offers.**
-  - `$00` keeps PokeyMAX transparent until software writes a border.
-  - `$10` behaves like Simius' board out of the box. Software written for his board may never write a border and rely on that default.
-
-  Either way, existing high-speed SIO code works: with `$00` it just doesn't get the FIFO.
+- `$10` was chosen because software written for Simius' board may never write a border and rely on that default. Existing high-speed SIO code works either way: with `$00` it just doesn't get the FIFO.
 
 ## 3. FAST mode (custom software)
 
@@ -280,7 +292,7 @@ The settings list (section 9) is counted separately: about break-even against th
 ## 8. Open questions
 
 1. Whether only the first `%11` write counts on Simius' board (section 2.2; minor).
-2. PokeyMAX's power-up default: `$00` (transparent until software sets a border) or Simius' `$10` (section 2.4).
+2. ~~PokeyMAX's power-up default~~: Simius' `$10`, or `$00` with the saved setting off (section 2.4).
 3. FAST TX: recommended (section 3.2).
 4. Fixed or programmable idle timeout (section 3.3).
 5. The settings-list upgrade path and pokeycfg changes (section 9.5; Mark).
@@ -291,7 +303,7 @@ The settings list (section 9) is counted separately: about break-even against th
 
 Saved settings today are two fixed 32-bit flash words (config words 0 and 1). Each field has its own bit position, and the core loads each field with dedicated logic: a second load source on every saved register bit, in the `CONFIG_FLASH_COMPLETE` case of the config next-state process.
 
-- **The space is full.** Word 0 has bits 1, 6–7 and 31 free; word 1 has bits 3, 7, 14–15 and 29–31, plus a few left over from sidmax. Nothing is 6 bits wide, so `SIOBORDER` can't be saved without splitting it or rounding it, and each new setting makes the packing worse.
+- **The space is full.** Word 0 has bits 1, 7 and 31 free (bit 6 is now the FIFO on/off setting, section 2.4); word 1 has bits 3, 7, 14–15 and 29–31, plus a few left over from sidmax. Nothing is 6 bits wide, so `SIOBORDER` can't be saved without splitting it or rounding it, and each new setting makes the packing worse.
 - **Each setting costs flash-load logic**, on top of the register itself.
 
 So the saved settings become **a list of register writes**, replayed through the normal register bus at power-up. A new setting then costs one entry in the list and no logic beyond its register.
