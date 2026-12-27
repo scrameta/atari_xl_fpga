@@ -30,6 +30,7 @@ ENTITY sample_top IS
 		REQUEST : in std_logic; -- read request, provide data next cycle
 		
 		WRITE_ENABLE : in std_logic;
+		READ_ENABLE : in std_logic := '0'; -- a 6502 read (never the copper's): RAMDATAINC steps the address
 		ADDR : in std_logic_vector(4 downto 0);
 		DI : in std_logic_vector(7 downto 0);
 
@@ -48,6 +49,10 @@ ENTITY sample_top IS
 		RAM_DATA : in std_logic_vector(7 downto 0); -- next cycle: TODO, what if we use rom?
 		RAM_BUSY : in std_logic := '0'; -- RAM finishing a write: the address given now is not read
 		RAM_WRITE_DATA : out std_logic_vector(7 downto 0);
+
+		-- RAMDATAINC written just after a read of it: the write goes to the byte that was read (see below)
+		RAM_READ_STEPPED : out std_logic;       -- a read made the last step
+		RAM_STEP_BACK : in std_logic := '0';    -- undo it, in a cycle before the write
 
 		-- copper: register accesses into the internal bus, beside the 6502's
 		COPPER_AREA_EN : in std_logic_vector(8 downto 0) := (others=>'1'); -- chips present and not restricted
@@ -79,6 +84,9 @@ ARCHITECTURE vhdl OF sample_top IS
         signal ram_cpu_addr_next : std_logic_vector(15 downto 0);
         signal ram_cpu_addr_reg : std_logic_vector(15 downto 0);
         signal ram_cpu_write_enable : std_logic;
+        signal ram_cpu_addr_moved : std_logic_vector(15 downto 0);
+        signal ram_read_stepped_next : std_logic;
+        signal ram_read_stepped_reg : std_logic;
 
         signal ram_record_write_enable : std_logic;
         signal ram_record_enabled_reg : std_logic_vector(3 downto 0);
@@ -215,7 +223,7 @@ BEGIN
 		if (addr_decoded5(5)='1') then
 			sample_do <= ram_cpu_addr_reg(15 downto 8);
 		end if;
-		if (addr_decoded5(6)='1') then --manual addr inc
+		if (addr_decoded5(6)='1' or addr_decoded5(7)='1') then --manual or auto addr inc
 			sample_do <= ram_data;
 		end if;
 		if (addr_decoded5(17)='1') then
@@ -354,8 +362,16 @@ BEGIN
 	adpcm_step_request <= adpcm_on and dma_on and adpcm_step_request_raw;
 	adpcm_step_ready_adj <= (not(adpcm_on and dma_on) and adpcm_step_request_raw) or adpcm_step_ready;
 	
-	process(ADDR, addr_decoded5, WRITE_ENABLE, DI,
-	ram_cpu_addr_reg,
+	-- RAMDATAINC steps the address after each 6502 access. A read's byte is fetched with the
+	-- address of its request cycle, so the address can step at the end of that cycle.
+	-- STA abs,X and STA (zp),Y read the address they are about to write, so for them the step of
+	-- that read is undone before the write (RAM_STEP_BACK). ANTIC's DMA may come between the two,
+	-- so it can't go by time: any write to RAMDATAINC after a read goes to the byte that was read.
+	ram_cpu_addr_moved <= ram_cpu_addr_reg + ((15 downto 1 => RAM_STEP_BACK) & '1'); -- +1 or -1
+	RAM_READ_STEPPED <= ram_read_stepped_reg;
+
+	process(ADDR, addr_decoded5, WRITE_ENABLE, READ_ENABLE, DI,
+	ram_cpu_addr_reg, ram_cpu_addr_moved, ram_read_stepped_reg, RAM_STEP_BACK,
 	ch0_start_addr_reg, ch0_len_reg, ch0_period_reg, ch0_volume_reg,
 	ch1_start_addr_reg, ch1_len_reg, ch1_period_reg, ch1_volume_reg,
 	ch2_start_addr_reg, ch2_len_reg, ch2_period_reg, ch2_volume_reg,
@@ -369,6 +385,7 @@ BEGIN
 	begin
 		ram_cpu_write_enable <= '0';
 		ram_cpu_addr_next <= ram_cpu_addr_reg;
+		ram_read_stepped_next <= ram_read_stepped_reg;
 	
 		ch0_start_addr_next <= ch0_start_addr_reg;
 		ch0_len_next <= ch0_len_reg;
@@ -405,19 +422,25 @@ BEGIN
 
 		ram_record_enabled_next <= ram_record_enabled_reg;
 
+		if (RAM_STEP_BACK='1' or (addr_decoded5(7)='1' and (write_enable='1' or READ_ENABLE='1'))) then
+			ram_cpu_addr_next <= ram_cpu_addr_moved;
+			ram_read_stepped_next <= READ_ENABLE;
+		end if;
+
 		if (write_enable='1') then
 			if (addr_decoded5(4)='1') then
 				ram_cpu_addr_next(7 downto 0) <= DI;
+				ram_read_stepped_next <= '0';
 			end if;
 			if (addr_decoded5(5)='1') then
 				ram_cpu_addr_next(15 downto 8) <= DI;
+				ram_read_stepped_next <= '0';
 			end if;
 			if (addr_decoded5(6)='1') then --manual addr inc
 				ram_cpu_write_enable <= '1';
 			end if;
 			if (addr_decoded5(7)='1') then --auto addr inc
 				ram_cpu_write_enable <= '1';
-				ram_cpu_addr_next <= ram_cpu_addr_reg + 1;
 			end if;
 
 			if (addr_decoded5(8)='1') then
@@ -759,6 +782,7 @@ BEGIN
 			CH2_REG <= (others=>'0');
 			CH3_REG <= (others=>'0');
 			ram_cpu_addr_reg <= (others=>'0');
+			ram_read_stepped_reg <= '0';
 	
 			ch0_start_addr_reg <= (others=>'0');
 			ch0_len_reg <= (others=>'0');
@@ -800,6 +824,7 @@ BEGIN
 			CH2_REG <= CH2_NEXT;
 			CH3_REG <= CH3_NEXT;
 			ram_cpu_addr_reg <= ram_cpu_addr_next;
+			ram_read_stepped_reg <= ram_read_stepped_next;
 	
 			ch0_start_addr_reg <= ch0_start_addr_next;
 			ch0_len_reg <= ch0_len_next;
