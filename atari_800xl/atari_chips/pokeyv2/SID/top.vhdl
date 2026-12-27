@@ -94,35 +94,10 @@ ARCHITECTURE vhdl OF SID_top IS
 	signal control_c_reg : std_logic_vector(3 downto 0);
 	signal control_c_next : std_logic_vector(3 downto 0);	
 
-	-- ADSR envelope - attack/decay/sustain/release
-	signal envelope_attack_a_reg : std_logic_vector(3 downto 0);
-	signal envelope_attack_a_next : std_logic_vector(3 downto 0);	
-	signal envelope_attack_b_reg : std_logic_vector(3 downto 0);
-	signal envelope_attack_b_next : std_logic_vector(3 downto 0);	
-	signal envelope_attack_c_reg : std_logic_vector(3 downto 0);
-	signal envelope_attack_c_next : std_logic_vector(3 downto 0);	
+	-- ADSR envelope
+	signal envelope_write_ad : std_logic_vector(2 downto 0);
+	signal envelope_write_sr : std_logic_vector(2 downto 0);
 
-	signal envelope_decay_a_reg : std_logic_vector(3 downto 0);
-	signal envelope_decay_a_next : std_logic_vector(3 downto 0);	
-	signal envelope_decay_b_reg : std_logic_vector(3 downto 0);
-	signal envelope_decay_b_next : std_logic_vector(3 downto 0);	
-	signal envelope_decay_c_reg : std_logic_vector(3 downto 0);
-	signal envelope_decay_c_next : std_logic_vector(3 downto 0);	
-
-	signal envelope_sustain_a_reg : std_logic_vector(3 downto 0);
-	signal envelope_sustain_a_next : std_logic_vector(3 downto 0);	
-	signal envelope_sustain_b_reg : std_logic_vector(3 downto 0);
-	signal envelope_sustain_b_next : std_logic_vector(3 downto 0);	
-	signal envelope_sustain_c_reg : std_logic_vector(3 downto 0);
-	signal envelope_sustain_c_next : std_logic_vector(3 downto 0);	
-
-	signal envelope_release_a_reg : std_logic_vector(3 downto 0);
-	signal envelope_release_a_next : std_logic_vector(3 downto 0);	
-	signal envelope_release_b_reg : std_logic_vector(3 downto 0);
-	signal envelope_release_b_next : std_logic_vector(3 downto 0);	
-	signal envelope_release_c_reg : std_logic_vector(3 downto 0);
-	signal envelope_release_c_next : std_logic_vector(3 downto 0);	
-	
 	-- state variable filter params
 	signal statevariable_fcutoff_reg : std_logic_vector(10 downto 0); --30Hz to 12KHz, linear (or rather not, read from rom...)
 	signal statevariable_fcutoff_next : std_logic_vector(10 downto 0);
@@ -240,18 +215,6 @@ BEGIN
 			control_a_reg <= (others=>'0');
 			control_b_reg <= (others=>'0');
 			control_c_reg <= (others=>'0');
-			envelope_attack_a_reg <= (others=>'0');
-			envelope_attack_b_reg <= (others=>'0');
-			envelope_attack_c_reg <= (others=>'0');
-			envelope_decay_a_reg <= (others=>'0');
-			envelope_decay_b_reg <= (others=>'0');
-			envelope_decay_c_reg <= (others=>'0');
-			envelope_sustain_a_reg <= (others=>'0');
-			envelope_sustain_b_reg <= (others=>'0');
-			envelope_sustain_c_reg <= (others=>'0');
-			envelope_release_a_reg <= (others=>'0');
-			envelope_release_b_reg <= (others=>'0');
-			envelope_release_c_reg <= (others=>'0');
 			statevariable_fcutoff_reg <= (others=>'0');
 			statevariable_F_reg <= (others=>'0');
 			statevariable_Q_reg <= (others=>'0');
@@ -283,18 +246,6 @@ BEGIN
 			control_a_reg <= control_a_next;
 			control_b_reg <= control_b_next;
 			control_c_reg <= control_c_next;
-			envelope_attack_a_reg <= envelope_attack_a_next;
-			envelope_attack_b_reg <= envelope_attack_b_next;
-			envelope_attack_c_reg <= envelope_attack_c_next;
-			envelope_decay_a_reg <= envelope_decay_a_next;
-			envelope_decay_b_reg <= envelope_decay_b_next;
-			envelope_decay_c_reg <= envelope_decay_c_next;
-			envelope_sustain_a_reg <= envelope_sustain_a_next;
-			envelope_sustain_b_reg <= envelope_sustain_b_next;
-			envelope_sustain_c_reg <= envelope_sustain_c_next;
-			envelope_release_a_reg <= envelope_release_a_next;
-			envelope_release_b_reg <= envelope_release_b_next;
-			envelope_release_c_reg <= envelope_release_c_next;
 			statevariable_fcutoff_reg <= statevariable_fcutoff_next;
 			statevariable_F_reg <= statevariable_F_next;
 			statevariable_Q_Reg <= statevariable_Q_next;
@@ -333,18 +284,6 @@ decode_addr1 : entity work.complete_address_decoder
 		control_a_reg,
 		control_b_reg,
 		control_c_reg,
-		envelope_attack_a_reg,
-		envelope_attack_b_reg,
-		envelope_attack_c_reg,
-		envelope_decay_a_reg,
-		envelope_decay_b_reg,
-		envelope_decay_c_reg,
-		envelope_sustain_a_reg,
-		envelope_sustain_b_reg,
-		envelope_sustain_c_reg,
-		envelope_release_a_reg,
-		envelope_release_b_reg,
-		envelope_release_c_reg,
 		statevariable_fcutoff_reg,
 		statevariable_Q_Reg,
 		filter_en_reg,
@@ -365,24 +304,15 @@ decode_addr1 : entity work.complete_address_decoder
 		control_a_next <= control_a_reg;
 		control_b_next <= control_b_reg;
 		control_c_next <= control_c_reg;
-		envelope_attack_a_next <= envelope_attack_a_reg;
-		envelope_attack_b_next <= envelope_attack_b_reg;
-		envelope_attack_c_next <= envelope_attack_c_reg;
-		envelope_decay_a_next <= envelope_decay_a_reg;
-		envelope_decay_b_next <= envelope_decay_b_reg;
-		envelope_decay_c_next <= envelope_decay_c_reg;
-		envelope_sustain_a_next <= envelope_sustain_a_reg;
-		envelope_sustain_b_next <= envelope_sustain_b_reg;
-		envelope_sustain_c_next <= envelope_sustain_c_reg;
-		envelope_release_a_next <= envelope_release_a_reg;
-		envelope_release_b_next <= envelope_release_b_reg;
-		envelope_release_c_next <= envelope_release_c_reg;
 		statevariable_fcutoff_next <= statevariable_fcutoff_reg;
 		statevariable_Q_next <= statevariable_Q_reg;
 		filter_en_next <= filter_en_reg;
 		filter_sel_next <= filter_sel_reg;
 		ch3silent_next <= ch3silent_reg;
 		vol_next <= vol_reg;
+
+		envelope_write_ad <= (others=>'0');
+		envelope_write_sr <= (others=>'0');
 
 		statevariable_f_changed <= '0';
 		statevariable_q_changed <= '0';
@@ -406,12 +336,10 @@ decode_addr1 : entity work.complete_address_decoder
 				waveselect_a_next <= di(7 downto 4);
 			end if;
 			if (addr_decoded(5)='1') then
-				envelope_attack_a_next <= di(7 downto 4);
-				envelope_decay_a_next <= di(3 downto 0);
+				envelope_write_ad(0) <= '1';
 			end if;
 			if (addr_decoded(6)='1') then
-				envelope_sustain_a_next <= di(7 downto 4);
-				envelope_release_a_next <= di(3 downto 0);
+				envelope_write_sr(0) <= '1';
 			end if;
 
 			--ch b
@@ -432,12 +360,10 @@ decode_addr1 : entity work.complete_address_decoder
 				waveselect_b_next <= di(7 downto 4);
 			end if;
 			if (addr_decoded(12)='1') then
-				envelope_attack_b_next <= di(7 downto 4);
-				envelope_decay_b_next <= di(3 downto 0);
+				envelope_write_ad(1) <= '1';
 			end if;
 			if (addr_decoded(13)='1') then
-				envelope_sustain_b_next <= di(7 downto 4);
-				envelope_release_b_next <= di(3 downto 0);
+				envelope_write_sr(1) <= '1';
 			end if;
 
 			--ch c
@@ -458,12 +384,10 @@ decode_addr1 : entity work.complete_address_decoder
 				waveselect_c_next <= di(7 downto 4);
 			end if;
 			if (addr_decoded(19)='1') then
-				envelope_attack_c_next <= di(7 downto 4);
-				envelope_decay_c_next <= di(3 downto 0);
+				envelope_write_ad(2) <= '1';
 			end if;
 			if (addr_decoded(20)='1') then
-				envelope_sustain_c_next <= di(7 downto 4);
-				envelope_release_c_next <= di(3 downto 0);
+				envelope_write_sr(2) <= '1';
 			end if;
 
 			--filter
@@ -569,9 +493,10 @@ decode_addr1 : entity work.complete_address_decoder
 		CONTROL_B => control_b_reg,
 		CONTROL_C => control_c_reg,
 		TEST_NEXT => control_c_next(3)&control_b_next(3)&control_a_next(3),
-		ADSR_A => envelope_attack_a_reg&envelope_decay_a_reg&envelope_sustain_a_reg&envelope_release_a_reg,
-		ADSR_B => envelope_attack_b_reg&envelope_decay_b_reg&envelope_sustain_b_reg&envelope_release_b_reg,
-		ADSR_C => envelope_attack_c_reg&envelope_decay_c_reg&envelope_sustain_c_reg&envelope_release_c_reg,
+
+		WRITE_AD => envelope_write_ad,
+		WRITE_SR => envelope_write_sr,
+		DI => di,
 
 		WAVE_DATA_START => wavegen_data_start,
 		WAVE_DATA_NEEDED => wavegen_data_needed,

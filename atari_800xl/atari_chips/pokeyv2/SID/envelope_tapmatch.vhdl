@@ -30,6 +30,7 @@ ARCHITECTURE vhdl OF SID_envelope_tapmatch IS
 	signal tapmatch_reg : std_logic;
 	signal tapmatch_next : std_logic;
 BEGIN
+	-- register
 	process(CLK, RESET_N)
 	begin
 		if (RESET_N='0') then
@@ -39,6 +40,7 @@ BEGIN
 		end if;
 	end process;
 
+	-- next state
 	process(TAPKEY, DELAY_LFSR)
 		variable tomatch : std_logic_Vector(14 downto 0);
 	begin

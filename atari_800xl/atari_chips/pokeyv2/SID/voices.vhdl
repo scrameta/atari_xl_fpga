@@ -45,7 +45,11 @@ PORT
 	WAVESELECT_A, WAVESELECT_B, WAVESELECT_C : IN STD_LOGIC_VECTOR(3 downto 0);
 	CONTROL_A, CONTROL_B, CONTROL_C : IN STD_LOGIC_VECTOR(3 downto 0); -- test, ring mod, sync, gate
 	TEST_NEXT : IN STD_LOGIC_VECTOR(2 downto 0);       -- the test bits of c,b,a, a clock early
-	ADSR_A, ADSR_B, ADSR_C : IN STD_LOGIC_VECTOR(15 downto 0); -- attack, decay, sustain, release
+
+	-- writes of the ADSR registers, a bit for each of c,b,a
+	WRITE_AD : IN STD_LOGIC_VECTOR(2 downto 0);        -- attack and decay
+	WRITE_SR : IN STD_LOGIC_VECTOR(2 downto 0);        -- sustain and release
+	DI : IN STD_LOGIC_VECTOR(7 downto 0);
 
 	-- combined waves, from flash. The address is stable from WAVE_DATA_NEEDED to WAVE_DATA_READY.
 	WAVE_DATA_START : IN STD_LOGIC;                    -- takes the request, if WAVE_DATA_NEEDED
@@ -63,18 +67,27 @@ END SID_voices;
 ARCHITECTURE vhdl OF SID_voices IS
 	-- sequence
 	signal busy_reg : std_logic;
+	signal busy_next : std_logic;
 	signal phase_reg : std_logic;                      -- clock of the slot
+	signal phase_next : std_logic;
 	signal pass_reg : std_logic_vector(1 downto 0);
+	signal pass_next : std_logic_vector(1 downto 0);
 	signal voice_reg : std_logic_vector(1 downto 0);
+	signal voice_next : std_logic_vector(1 downto 0);
 	signal step : std_logic;                           -- last clock of a slot
 	signal step_sync, step_osc, step_wave : std_logic; -- ... of pass 0, 1, 2
+	signal step_last : std_logic;                      -- of the last slot
 
 	-- parameters of the voice at the head
 	signal freq_reg : std_logic_vector(15 downto 0);
+	signal freq_next : std_logic_vector(15 downto 0);
 	signal pw_reg : std_logic_vector(11 downto 0);
+	signal pw_next : std_logic_vector(11 downto 0);
 	signal select_reg : std_logic_vector(3 downto 0);
+	signal select_next : std_logic_vector(3 downto 0);
 	signal control_reg : std_logic_vector(3 downto 0);
-	signal adsr_reg : std_logic_vector(15 downto 0);
+	signal control_next : std_logic_vector(3 downto 0);
+	signal adsr : std_logic_vector(15 downto 0);
 
 	-- oscillators
 	signal osc_head : std_logic_vector(11 downto 0);
@@ -87,10 +100,12 @@ ARCHITECTURE vhdl OF SID_voices IS
 
 	-- combined wave requests
 	signal needed : std_logic_vector(2 downto 0);
-	signal rom_voice : std_logic_vector(1 downto 0);
 	signal rom_voice_reg : std_logic_vector(1 downto 0);
+	signal rom_voice_next : std_logic_vector(1 downto 0);
 	signal rom_osc_reg : std_logic_vector(11 downto 0);
+	signal rom_osc_next : std_logic_vector(11 downto 0);
 	signal rom_select_reg : std_logic_vector(2 downto 0);
+	signal rom_select_next : std_logic_vector(2 downto 0);
 
 	-- envelopes
 	signal envelope_next : std_logic_vector(7 downto 0);
@@ -99,15 +114,9 @@ ARCHITECTURE vhdl OF SID_voices IS
 	signal tapmatch : std_logic;
 	type env_type is array(0 to 2) of std_logic_vector(7 downto 0);
 	signal env_out_reg : env_type;
+	signal env_out_next : env_type;
 BEGIN
-	---------------------------------------------------------------------
-	-- sequence
-	-- a step waits for a clock when combined wave data comes in: both write the wave
-	step <= busy_reg and phase_reg and not(WAVE_DATA_READY);
-	step_sync <= step and not(pass_reg(1)) and not(pass_reg(0));
-	step_osc <= step and pass_reg(0);
-	step_wave <= step and pass_reg(1);
-
+	-- register
 	process(CLK, RESET_N)
 	begin
 		if (RESET_N='0') then
@@ -115,55 +124,85 @@ BEGIN
 			phase_reg <= '0';
 			pass_reg <= "00";
 			voice_reg <= "00";
-		elsif (CLK'event and CLK='1') then
-			if (busy_reg='0') then
-				busy_reg <= ENABLE;
-				phase_reg <= '0';
-			elsif (phase_reg='0') then
-				phase_reg <= '1';
-			elsif (step='1') then
-				phase_reg <= '0';
-				if (voice_reg="10") then
-					voice_reg <= "00";
-					pass_reg <= pass_reg(0) & not(or_reduce(pass_reg)); -- 00, 01, 10
-					busy_reg <= not(pass_reg(1));
-				else
-					voice_reg <= voice_reg(0) & not(voice_reg(0));      -- 00, 01, 10
-				end if;
-			end if;
-		end if;
-	end process;
-
-	process(CLK, RESET_N)
-	begin
-		if (RESET_N='0') then
 			freq_reg <= (others=>'0');
 			pw_reg <= (others=>'0');
 			select_reg <= (others=>'0');
 			control_reg <= (others=>'0');
-			adsr_reg <= (others=>'0');
+			env_out_reg <= (others=>(others=>'0'));
+			rom_voice_reg <= "00";
+			rom_osc_reg <= (others=>'0');
+			rom_select_reg <= (others=>'0');
 		elsif (CLK'event and CLK='1') then
-			case voice_reg is
-			when "00" =>
-				freq_reg <= FREQ_A;
-				pw_reg <= PULSE_WIDTH_A;
-				select_reg <= WAVESELECT_A;
-				control_reg <= CONTROL_A;
-				adsr_reg <= ADSR_A;
-			when "01" =>
-				freq_reg <= FREQ_B;
-				pw_reg <= PULSE_WIDTH_B;
-				select_reg <= WAVESELECT_B;
-				control_reg <= CONTROL_B;
-				adsr_reg <= ADSR_B;
-			when others =>
-				freq_reg <= FREQ_C;
-				pw_reg <= PULSE_WIDTH_C;
-				select_reg <= WAVESELECT_C;
-				control_reg <= CONTROL_C;
-				adsr_reg <= ADSR_C;
-			end case;
+			busy_reg <= busy_next;
+			phase_reg <= phase_next;
+			pass_reg <= pass_next;
+			voice_reg <= voice_next;
+			freq_reg <= freq_next;
+			pw_reg <= pw_next;
+			select_reg <= select_next;
+			control_reg <= control_next;
+			env_out_reg <= env_out_next;
+			rom_voice_reg <= rom_voice_next;
+			rom_osc_reg <= rom_osc_next;
+			rom_select_reg <= rom_select_next;
 		end if;
+	end process;
+
+	---------------------------------------------------------------------
+	-- sequence
+	-- a step waits for a clock when combined wave data comes in: both write the wave
+	step <= busy_reg and phase_reg and not(WAVE_DATA_READY);
+	step_sync <= step and not(pass_reg(1)) and not(pass_reg(0));
+	step_osc <= step and pass_reg(0);
+	step_wave <= step and pass_reg(1);
+	step_last <= step_wave and voice_reg(1);
+
+	process(busy_reg, phase_reg, pass_reg, voice_reg, step, ENABLE)
+	begin
+		busy_next <= busy_reg;
+		phase_next <= phase_reg;
+		pass_next <= pass_reg;
+		voice_next <= voice_reg;
+
+		if (busy_reg='0') then
+			busy_next <= ENABLE;
+			phase_next <= '0';
+		elsif (phase_reg='0') then
+			phase_next <= '1';
+		elsif (step='1') then
+			phase_next <= '0';
+			if (voice_reg="10") then
+				voice_next <= "00";
+				pass_next <= pass_reg(0) & not(or_reduce(pass_reg)); -- 00, 01, 10
+				busy_next <= not(pass_reg(1));
+			else
+				voice_next <= voice_reg(0) & not(voice_reg(0));      -- 00, 01, 10
+			end if;
+		end if;
+	end process;
+
+	-- parameters of the voice at the head
+	process(voice_reg,
+		FREQ_A, FREQ_B, FREQ_C, PULSE_WIDTH_A, PULSE_WIDTH_B, PULSE_WIDTH_C,
+		WAVESELECT_A, WAVESELECT_B, WAVESELECT_C, CONTROL_A, CONTROL_B, CONTROL_C)
+	begin
+		case voice_reg is
+		when "00" =>
+			freq_next <= FREQ_A;
+			pw_next <= PULSE_WIDTH_A;
+			select_next <= WAVESELECT_A;
+			control_next <= CONTROL_A;
+		when "01" =>
+			freq_next <= FREQ_B;
+			pw_next <= PULSE_WIDTH_B;
+			select_next <= WAVESELECT_B;
+			control_next <= CONTROL_B;
+		when others =>
+			freq_next <= FREQ_C;
+			pw_next <= PULSE_WIDTH_C;
+			select_next <= WAVESELECT_C;
+			control_next <= CONTROL_C;
+		end case;
 	end process;
 
 	---------------------------------------------------------------------
@@ -190,6 +229,22 @@ BEGIN
 
 	---------------------------------------------------------------------
 	-- envelope (pass 1)
+	envelope_params : entity work.SID_envelope_params
+	PORT MAP
+	(
+		CLK => CLK,
+		RESET_N => RESET_N,
+
+		WRITE_AD => WRITE_AD,
+		WRITE_SR => WRITE_SR,
+		DI => DI,
+
+		STEP => step_last,
+
+		VOICE => voice_reg,
+		ADSR => adsr
+	);
+
 	envelope : entity work.SID_envelope
 	PORT MAP
 	(
@@ -200,10 +255,10 @@ BEGIN
 
 		TAPMATCH => tapmatch,
 
-		ATTACK => adsr_reg(15 downto 12),
-		DECAY => adsr_reg(11 downto 8),
-		SUSTAIN => adsr_reg(7 downto 4),
-		RELEASE_IN => adsr_reg(3 downto 0),
+		ATTACK => adsr(15 downto 12),
+		DECAY => adsr(11 downto 8),
+		SUSTAIN => adsr(7 downto 4),
+		RELEASE_IN => adsr(3 downto 0),
 
 		GATE => control_reg(0),
 
@@ -224,21 +279,19 @@ BEGIN
 		TAPMATCH => tapmatch
 	);
 
-	process(CLK, RESET_N)
+	process(env_out_reg, envelope_next, voice_reg, step_osc)
 	begin
-		if (RESET_N='0') then
-			env_out_reg <= (others=>(others=>'0'));
-		elsif (CLK'event and CLK='1') then
-			if (step_osc='1') then
-				case voice_reg is
-				when "00" =>
-					env_out_reg(0) <= envelope_next;
-				when "01" =>
-					env_out_reg(1) <= envelope_next;
-				when others =>
-					env_out_reg(2) <= envelope_next;
-				end case;
-			end if;
+		env_out_next <= env_out_reg;
+
+		if (step_osc='1') then
+			case voice_reg is
+			when "00" =>
+				env_out_next(0) <= envelope_next;
+			when "01" =>
+				env_out_next(1) <= envelope_next;
+			when others =>
+				env_out_next(2) <= envelope_next;
+			end case;
 		end if;
 	end process;
 
@@ -285,29 +338,28 @@ BEGIN
 
 	---------------------------------------------------------------------
 	-- combined waves: one request at a time, taken when the rings are at rest
-	rom_voice <= "10" when needed(2)='1' else "01" when needed(1)='1' else "00";
 	WAVE_DATA_NEEDED <= or_reduce(needed) and not(busy_reg);
 
-	process(CLK, RESET_N)
+	process(rom_voice_reg, rom_osc_reg, rom_select_reg, needed, osc_head, osc_after, osc_before,
+		WAVESELECT_A, WAVESELECT_B, WAVESELECT_C, WAVE_DATA_START)
 	begin
-		if (RESET_N='0') then
-			rom_voice_reg <= "00";
-			rom_osc_reg <= (others=>'0');
-			rom_select_reg <= (others=>'0');
-		elsif (CLK'event and CLK='1') then
-			if (WAVE_DATA_START='1') then
-				rom_voice_reg <= rom_voice;
-				case rom_voice is
-				when "00" =>
-					rom_osc_reg <= osc_head;
-					rom_select_reg <= WAVESELECT_A(2 downto 0);
-				when "01" =>
-					rom_osc_reg <= osc_after;
-					rom_select_reg <= WAVESELECT_B(2 downto 0);
-				when others =>
-					rom_osc_reg <= osc_before;
-					rom_select_reg <= WAVESELECT_C(2 downto 0);
-				end case;
+		rom_voice_next <= rom_voice_reg;
+		rom_osc_next <= rom_osc_reg;
+		rom_select_next <= rom_select_reg;
+
+		if (WAVE_DATA_START='1') then
+			if (needed(2)='1') then
+				rom_voice_next <= "10";
+				rom_osc_next <= osc_before;
+				rom_select_next <= WAVESELECT_C(2 downto 0);
+			elsif (needed(1)='1') then
+				rom_voice_next <= "01";
+				rom_osc_next <= osc_after;
+				rom_select_next <= WAVESELECT_B(2 downto 0);
+			else
+				rom_voice_next <= "00";
+				rom_osc_next <= osc_head;
+				rom_select_next <= WAVESELECT_A(2 downto 0);
 			end if;
 		end if;
 	end process;

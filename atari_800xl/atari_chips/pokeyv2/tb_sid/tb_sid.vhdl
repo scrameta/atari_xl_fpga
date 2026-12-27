@@ -111,6 +111,9 @@ begin
 		alias env_b_new is << signal .tb_sid.new_sid.envelope_b_reg : std_logic_vector(7 downto 0) >>;
 		alias env_c_new is << signal .tb_sid.new_sid.envelope_c_reg : std_logic_vector(7 downto 0) >>;
 
+		alias voice_new is << signal .tb_sid.new_sid.voices.voice_reg : std_logic_vector(1 downto 0) >>;
+		alias adsr_new is << signal .tb_sid.new_sid.voices.adsr : std_logic_vector(15 downto 0) >>;
+
 		variable s1 : positive := seed;
 		variable s2 : positive := 12345;
 		impure function rnd(n : integer) return integer is
@@ -228,6 +231,29 @@ begin
 			we <= '0';
 			for i in 1 to 5 loop
 				wait until rising_edge(clk);
+			end loop;
+		end loop;
+
+		-- all ADSR registers written in consecutive clocks, as the copper might: none may be lost
+		for v in 0 to 2 loop
+			for r in 5 to 6 loop
+				addr <= std_logic_vector(to_unsigned(v*7+r,5));
+				di <= std_logic_vector(to_unsigned(v*64+r*21,8));
+				we <= '1';
+				wait until rising_edge(clk);
+			end loop;
+		end loop;
+		we <= '0';
+		for t in 1 to 5 loop
+			enable <= '1';
+			wait until rising_edge(clk);
+			enable <= '0';
+			for i in 2 to period loop
+				voice := to_integer(unsigned(voice_new));
+				wait until rising_edge(clk);
+				wait for 1 ns;
+				assert t<5 or adsr_new=std_logic_vector(to_unsigned(voice*64+5*21,8)) & std_logic_vector(to_unsigned(voice*64+6*21,8))
+					report "ADSR write lost" severity failure;
 			end loop;
 		end loop;
 
