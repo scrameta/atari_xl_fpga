@@ -24,7 +24,7 @@ OPCODES = [
     ('SIGNAL', 'thread', 0xD0), ('FORK', 'thread,addr', 0xE0), ('KILL', 'thread', 0xE8),
     ('MOVA', 'reg', 0xF0), ('STA', 'Rn', 0xF1),
     ('LDA', '#byte', 0xF2), ('LDA', 'Rn', 0xF3), ('LDA', 'TICK', 0xFE), ('LDA', '(R14)+', 0xCD),
-    ('SPLIT', 'Rn', 0xC3),
+    ('SPLIT', 'Rn', 0xC3), ('MUL', 'Rn', 0xC9),
     ('ADD', '#byte', 0xF4), ('ADD', 'Rn', 0xF5), ('SUB', '#byte', 0xF6), ('SUB', 'Rn', 0xF7),
     ('LDT', 'addr', 0xF8), ('LDT', 'addr,Rn', 0xD8),
     ('JZ', 'addr', 0xF9), ('JZ', 'addr,Rn', 0xD9), ('JNZ', 'addr', 0xFA), ('JNZ', 'addr,Rn', 0xDA),

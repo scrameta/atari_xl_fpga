@@ -13,7 +13,7 @@ Changes from v0.4, the last spec in the repo:
 - **New in v0.10: `LDA TICK`** reads a tick counter (sections 3.2 and 5).
 - **New in v0.11: more arithmetic.** `LDT`, `JZ` and `JNZ` with a register, `INC` and `RSUB` (section 3.2).
 - **New in v0.12: `LDA (R14)+`** loads from sample RAM through the same pointer as `STORE` (section 3.3). It replaces `STOREA`, which stored a byte and added it to ACC, and has its opcode, `$CD`, now without an operand.
-- **New in v0.13: `SPLIT`** takes a byte apart into its two nibbles (section 3.2).
+- **New in v0.13: `SPLIT`** takes a byte apart into its two nibbles, and **`MUL`** multiplies two bytes (section 3.2).
 - Logic measured with yosys (section 10).
 
 Items marked **[open]** still need a decision. copper_pain_points.md lists further proposals.
@@ -108,6 +108,7 @@ The first byte gives the opcode; the top two bits select the group. `r` is a reg
 | `11001111 nn` | 2 | `RSUB Rn` | `ACC = Rn - ACC`; C = borrow (1 if Rn was below ACC) |
 | `11001110 nn` | 2 | `INC Rn` | `Rn += 1`; ACC and C stay |
 | `11000011 nn` | 2 | `SPLIT Rn` | `Rn = ACC >> 4`, `ACC = ACC & 15`: the high nibble and the low one |
+| `11001001 nn` | 2 | `MUL Rn` | `Rn:ACC = ACC * Rn`, unsigned: the high byte of the product goes to `Rn`, the low one to ACC |
 | `11111110` | 1 | `LDA TICK` | `ACC` = the tick counter (section 5) |
 | `11111000 lo hi` | 3 | `LDT addr` | `ACC = RAM[addr + ACC]` (16-bit address, ACC added unsigned) |
 | `11011000 lo hi nn` | 4 | `LDT addr, Rn` | `ACC = RAM[addr + Rn]` (the same, with Rn as the index) |
@@ -121,10 +122,27 @@ The first byte gives the opcode; the top two bits select the group. `r` is a reg
 
 - Only `ADD`, `SUB` and `RSUB` change C. `LDA`, `STA`, `LDT`, `INC` and the rest leave it alone.
 - `LDT`, `JZ` and `JNZ` with a register do what `LDA Rn` and the plain instruction do, in one instruction.
-- `SPLIT` alone also gives a shift right by 4 (`SPLIT Rn`, `LDA Rn`) or a mask with 15 (ignore `Rn`).
 - A loop upwards over a table: `INC` the index, and count with `DJNZ` in another register.
 - ACC and C are part of the thread's context, and survive waits and context switches.
 - R0–R15 live in the context area, so each `Rn` access is one RAM access (section 4). A host start loads R0–R7 from its `CPARAM`s; a `FORK` leaves the registers as they were.
+- `SPLIT` alone also gives a shift right by 4 (`SPLIT Rn`, `LDA Rn`) or a mask with 15 (ignore `Rn`).
+- `MUL` overwrites its register, so copy a value that is needed again first. `Rn` alone is `ACC * Rn / 256`: a volume or other fraction of 256.
+- A 16-bit value times a byte takes two `MUL`s:
+
+```
+; R1:R0 = R3:R2 * ACC / 256, the top 16 bits of the product
+        STA  R0
+        STA  R1
+        LDA  R2
+        MUL  R0             ; R0 = the high byte of R2 * ACC
+        LDA  R3
+        MUL  R1             ; R1:ACC = R3 * ACC
+        ADD  R0
+        STA  R0
+        JNC  done
+        INC  R1
+done:
+```
 
 ### 3.3 The pointer: `STORE` and `LDA (R14)+`
 
@@ -177,7 +195,7 @@ These stop the thread and set its error flag:
 - stack overflow (a 9th level);
 - `RET` with an empty stack;
 - a `STORE` or `LDA (R14)+` pointer in the context area;
-- a reserved opcode: `$C9`, `$DB-$DF`.
+- a reserved opcode: `$DB-$DF`.
 
 There are no timeouts: a `WAITBIT` on a bit that never changes stalls its thread until it is stopped.
 
@@ -364,6 +382,7 @@ The next ones went through GHDL's Verilog output, which gives other totals, so v
 | `CSIG` ends the signal IRQ | 1476 | 380 |
 | `LDA (R14)+` instead of `STOREA` (v0.12) | 1467 | 380 |
 | with `SPLIT` | 1477 | 380 |
+| with `MUL` (v0.13), and one 9-bit embedded multiplier | 1513 | 380 |
 
 - No M9K: all thread state is in sample RAM.
 - Yosys maps muxes and state machines less tightly than Quartus, so these are upper bounds; the Quartus fitter report for the `full_quad` build is the real figure.
