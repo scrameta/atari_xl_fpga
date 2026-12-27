@@ -76,7 +76,7 @@ architecture rtl of amy1_phase_generator is
   signal a      : unsigned(13 downto 0);  -- argument before the harmonic offset
   signal ofs    : unsigned(5 downto 0);
   signal base_arg : unsigned(13 downto 0);
-  signal freq_reg : std_logic_vector(17 downto 0) := (others => '0');
+  signal freq_reg, freq_next : std_logic_vector(17 downto 0) := (others => '0');
 
 begin
 
@@ -115,7 +115,7 @@ begin
   ram_wdata <= std_logic_vector(bus_v);
 
   process (ld_voice, voice, addr_reg, ldv1_reg, ldv2_reg, ldv3_reg, sel_h, h, sum,
-           xo, dsum)
+           xo, dsum, freq_reg)
   begin
     addr_next <= addr_reg;
     if ld_voice = '1' then
@@ -129,6 +129,10 @@ begin
     h_next     <= h;
     if sel_h = '1' then
       h_next <= sum;
+    end if;
+    freq_next <= freq_reg;
+    if ldv2_reg = '1' then
+      freq_next <= xo;
     end if;
     disp_next <= unsigned(xo(17 downto 8));
     dsum_next <= dsum;
@@ -145,9 +149,7 @@ begin
         selb_reg  <= selb_next;
         drive_reg <= drive_next;
         h_reg     <= h_next;
-        if ldv2_reg = '1' then
-          freq_reg <= xo;
-        end if;
+        freq_reg  <= freq_next;
         disp_reg  <= disp_next;
         dsum_reg  <= dsum_next;
       end if;

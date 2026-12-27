@@ -153,8 +153,8 @@ architecture rtl of amy1_envelope_generator is
   -- breakpoint, kept in flops beside the RAMs (the RAM words have no spare bit). They
   -- follow the RAM contract: written at the ce of the breakpoint write, read
   -- combinationally from the same address, so a flag is seen exactly when its slope is.
-  signal hprop_mem : std_logic_vector(63 downto 0) := (others => '0');
-  signal vprop_mem : std_logic_vector(7 downto 0) := (others => '0');
+  signal hprop_reg, hprop_next : std_logic_vector(63 downto 0) := (others => '0');
+  signal vprop_reg, vprop_next : std_logic_vector(7 downto 0) := (others => '0');
   signal prop_h_q, prop_v_q, prop_wflag : std_logic;
   signal prop_reg, prop_next : std_logic := '0';
   signal prop_on : std_logic;
@@ -165,9 +165,9 @@ architecture rtl of amy1_envelope_generator is
   -- the proportional step is pipelined on clk (not ce): its inputs change only at ce,
   -- and ce comes at least 9 clocks apart, so two clocks later the step is ready long
   -- before the next ce uses it, and no path is longer than one stage
-  signal pd_reg  : signed(18 downto 0) := (others => '0');    -- dest - current
-  signal pk_reg  : natural range 0 to 15 := 0;
-  signal pst_reg : signed(18 downto 0) := (others => '0');    -- the step
+  signal pd_reg,  pd_next  : signed(18 downto 0) := (others => '0');    -- dest - current
+  signal pk_reg,  pk_next  : natural range 0 to 15 := 0;
+  signal pst_reg, pst_next : signed(18 downto 0) := (others => '0');    -- the step
 
 begin
 
@@ -304,26 +304,39 @@ begin
   -- 17..0 against the destination at 17..5), an amplitude on its 13 (the destination's
   -- low bits are cleared). It never passes the destination, so the existing arrival
   -- compare stops it there; a zero slope is still a jump.
-  prop_pipe: process (clk)
-    variable cur, tgt, st : signed(18 downto 0);
+
+  -- stage 1: the difference
+  process (chi_reg, clo_reg, slp_reg, dst, p)
+    variable cur, tgt : signed(18 downto 0);
+  begin
+    if p(0) = '1' then
+      cur := signed("0" & std_logic_vector(chi_reg) & std_logic_vector(clo_reg));
+      tgt := signed("0" & dst & "00000");
+    else
+      cur := resize(signed("0" & std_logic_vector(chi_reg)), 19);
+      tgt := resize(signed("0" & dst), 19);
+    end if;
+    pd_next <= tgt - cur;
+    pk_next <= to_integer(unsigned(slp_reg(3 downto 0)));
+  end process;
+
+  -- stage 2: the shift, at least 1 towards the destination
+  process (pd_reg, pk_reg)
+    variable st : signed(18 downto 0);
+  begin
+    st := shift_right(pd_reg, pk_reg);
+    if st = 0 and pd_reg > 0 then
+      st := to_signed(1, 19);
+    end if;
+    pst_next <= st;
+  end process;
+
+  process (clk)
   begin
     if rising_edge(clk) then
-      -- stage 1: the difference
-      if p(0) = '1' then
-        cur := signed("0" & std_logic_vector(chi_reg) & std_logic_vector(clo_reg));
-        tgt := signed("0" & dst & "00000");
-      else
-        cur := resize(signed("0" & std_logic_vector(chi_reg)), 19);
-        tgt := resize(signed("0" & dst), 19);
-      end if;
-      pd_reg <= tgt - cur;
-      pk_reg <= to_integer(unsigned(slp_reg(3 downto 0)));
-      -- stage 2: the shift, at least 1 towards the destination
-      st := shift_right(pd_reg, pk_reg);
-      if st = 0 and pd_reg > 0 then
-        st := to_signed(1, 19);
-      end if;
-      pst_reg <= st;
+      pd_reg  <= pd_next;
+      pk_reg  <= pk_next;
+      pst_reg <= pst_next;
     end if;
   end process;
 
@@ -351,21 +364,29 @@ begin
 
   -- the flags (cleared with the other extension state: reset, lock, EXT_RESET)
   prop_wflag <= reg_b7 and ext_enable;
-  prop_h_q <= hprop_mem(to_integer(unsigned(harm_addr)));
-  prop_v_q <= vprop_mem(to_integer(unsigned(voice_addr(3 downto 1))));
+  prop_h_q <= hprop_reg(to_integer(unsigned(harm_addr)));
+  prop_v_q <= vprop_reg(to_integer(unsigned(voice_addr(3 downto 1))));
+  process (hprop_reg, vprop_reg, enwrbp_reg, enwrvi_reg, harm_addr, voice_addr, prop_wflag)
+  begin
+    hprop_next <= hprop_reg;
+    vprop_next <= vprop_reg;
+    if enwrbp_reg = '1' then
+      hprop_next(to_integer(unsigned(harm_addr))) <= prop_wflag;
+    end if;
+    if enwrvi_reg = '1' then
+      vprop_next(to_integer(unsigned(voice_addr(3 downto 1)))) <= prop_wflag;
+    end if;
+  end process;
+
   process (clk)
   begin
     if rising_edge(clk) then
       if prop_clear = '1' then
-        hprop_mem <= (others => '0');
-        vprop_mem <= (others => '0');
+        hprop_reg <= (others => '0');
+        vprop_reg <= (others => '0');
       elsif ce = '1' then
-        if enwrbp_reg = '1' then
-          hprop_mem(to_integer(unsigned(harm_addr))) <= prop_wflag;
-        end if;
-        if enwrvi_reg = '1' then
-          vprop_mem(to_integer(unsigned(voice_addr(3 downto 1)))) <= prop_wflag;
-        end if;
+        hprop_reg <= hprop_next;
+        vprop_reg <= vprop_next;
       end if;
     end if;
   end process;

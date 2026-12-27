@@ -39,29 +39,54 @@ end entity;
 
 architecture rtl of amy1_host_interface is
 
-  signal cmnd_reg, a_reg, c_reg : std_logic_vector(7 downto 0) := (others => '0');
-  signal b_reg : std_logic_vector(4 downto 0) := (others => '0');
-  signal b7_reg : std_logic := '0';
+  signal cmnd_reg, cmnd_next : std_logic_vector(7 downto 0) := (others => '0');
+  signal a_reg,    a_next    : std_logic_vector(7 downto 0) := (others => '0');
+  signal b_reg,    b_next    : std_logic_vector(4 downto 0) := (others => '0');
+  signal b7_reg,   b7_next   : std_logic := '0';
+  signal c_reg,    c_next    : std_logic_vector(7 downto 0) := (others => '0');
 
 begin
 
   process (clk)
   begin
     if rising_edge(clk) then
-      if we = '1' then
-        case addr is
-          when "00"   => cmnd_reg <= wdata;
-          when "01"   => a_reg <= wdata;
-          when "10"   => b_reg <= wdata(4 downto 0); b7_reg <= wdata(7);
-          when others => c_reg <= wdata;
-        end case;
-      end if;
-      if ce = '1' and ld_rb = '1' then
-        b_reg <= readback(12 downto 8);
-      end if;
-      if ce = '1' and ld_rc = '1' then
-        c_reg <= readback(7 downto 0);
-      end if;
+      cmnd_reg <= cmnd_next;
+      a_reg    <= a_next;
+      b_reg    <= b_next;
+      b7_reg   <= b7_next;
+      c_reg    <= c_next;
+    end if;
+  end process;
+
+  process (cmnd_reg, a_reg, b_reg, b7_reg, c_reg, we, addr, wdata, ce, ld_rb, ld_rc, readback)
+  begin
+    cmnd_next <= cmnd_reg;
+    a_next    <= a_reg;
+    b_next    <= b_reg;
+    b7_next   <= b7_reg;
+    c_next    <= c_reg;
+
+    -- register writes, on any clk
+    if we = '1' then
+      case addr is
+        when "00" =>
+          cmnd_next <= wdata;
+        when "01" =>
+          a_next <= wdata;
+        when "10" =>
+          b_next  <= wdata(4 downto 0);
+          b7_next <= wdata(7);
+        when others =>
+          c_next <= wdata;
+      end case;
+    end if;
+
+    -- the chip's read-back
+    if ce = '1' and ld_rb = '1' then
+      b_next <= readback(12 downto 8);
+    end if;
+    if ce = '1' and ld_rc = '1' then
+      c_next <= readback(7 downto 0);
     end if;
   end process;
 

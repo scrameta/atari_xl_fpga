@@ -251,14 +251,14 @@ architecture vhdl of copper is
   signal ram_req_i    : std_logic;
   signal acc_ok_reg   : std_logic := '0';
   signal baddr_reg    : std_logic_vector(7 downto 0) := (others => '0');
-  signal brd_reg      : std_logic_vector(7 downto 0) := (others => '0');
-  signal tadr_reg     : unsigned(15 downto 0) := (others => '0');   -- LDT: the table byte's address
+  signal brd_reg, brd_next   : std_logic_vector(7 downto 0) := (others => '0');
+  signal tadr_reg, tadr_next : unsigned(15 downto 0) := (others => '0');   -- LDT: the table byte's address
   signal alu_x    : unsigned(7 downto 0);          -- LDA, ADD, SUB, RSUB: the operand
   signal alu_a, alu_b : unsigned(7 downto 0);      -- ... the adder's inputs, one inverted to subtract
   signal alu_inv  : std_logic;                     -- ... 1 to subtract: carry in 1, and C is a borrow, the inverted carry
   signal alu_s    : unsigned(9 downto 0);          -- ... carry out, sum, and the carry in's bit
   signal alu_c    : std_logic;
-  signal prod_reg : unsigned(15 downto 0) := (others => '0');       -- MUL: ACC * Rn
+  signal prod_reg, prod_next : unsigned(15 downto 0) := (others => '0');       -- MUL: ACC * Rn
   signal target   : unsigned(15 downto 0);         -- REF/JUMP/CALL/FORK/LDT/branch address
   signal refn     : unsigned(8 downto 0);          -- REF/REFL count, 0 for CALL
   signal outer    : unsigned(7 downto 0);          -- push: the outer level's count after this instruction
@@ -420,14 +420,22 @@ begin
         rdat_reg    <= ram_rdata;
         acc_ok_reg  <= acc_ok;
         baddr_reg   <= std_logic_vector(acc_addr);
-        if is_ptr then
-          tadr_reg  <= target;                               -- the pointer, R15:R14 in o2:o1
-        else
-          tadr_reg  <= target + resize(acc_reg, 16);         -- ready by st_tab (op, operands, ACC set in st_exec)
-        end if;
-        if state_reg = st_bus and bus_ack = '1' then brd_reg <= bus_rdata;
-        elsif state_reg = st_chk and acc_ok_reg = '0' then brd_reg <= (others => '0');   -- STORE: not allowed, stores 0
-        end if;
+        tadr_reg    <= tadr_next;
+        brd_reg     <= brd_next;
+      end if;
+    end process;
+
+    -- LDT's table byte: ready by st_tab (op, operands, ACC set in st_exec); or the pointer, R15:R14 in o2:o1
+    tadr_next <= target when is_ptr else target + resize(acc_reg, 16);
+
+    -- a chip read's data
+    process (brd_reg, state_reg, bus_ack, bus_rdata, acc_ok_reg)
+    begin
+      brd_next <= brd_reg;
+      if state_reg = st_bus and bus_ack = '1' then
+        brd_next <= bus_rdata;
+      elsif state_reg = st_chk and acc_ok_reg = '0' then
+        brd_next <= (others => '0');                         -- STORE: not allowed, stores 0
       end if;
     end process;
 
@@ -436,9 +444,10 @@ begin
     process (clk)
     begin
       if rising_edge(clk) then
-        prod_reg <= acc_reg * unsigned(rdat_reg);
+        prod_reg <= prod_next;
       end if;
     end process;
+    prod_next <= acc_reg * unsigned(rdat_reg);
 
     ------------------------------------------------------------------ decode
     nops     <= nops_of(op_reg);

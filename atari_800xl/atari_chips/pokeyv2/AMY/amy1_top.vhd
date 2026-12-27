@@ -121,7 +121,7 @@ architecture vhdl of amy1_top is
   signal pending_reg, pending_next : unsigned(3 downto 0) := (others => '0');   -- steps owed (USE_TICK)
   signal space_reg, space_next     : unsigned(3 downto 0) := (others => '0');
   signal tick                      : std_logic;    -- the chip clock enable (ce): the sixth step
-  signal tick_reg                  : std_logic := '0';   -- (registered: the step adder stays off the chip's paths)
+  signal tick_reg, tick_next       : std_logic := '0';   -- (registered: the step adder stays off the chip's paths)
 
   ---------------------------------------------------------------------------
   -- write FIFO: 2**FIFO_LOG2 x {addr, data}
@@ -233,7 +233,7 @@ begin
       loaded_reg     <= loaded_next;
       acc_reg        <= acc_next;
       phase_reg      <= phase_next;
-      tick_reg       <= step_en and to_sl(phase_reg = 5);
+      tick_reg       <= tick_next;
       pending_reg    <= pending_next;
       space_reg      <= space_next;
       fifo_reg       <= fifo_next;
@@ -372,6 +372,7 @@ begin
     end if;
 
     step_en    <= step;
+    tick_next  <= step and to_sl(phase_reg = 5);
     phase_next <= phase_reg;
     if step = '1' then
       if phase_reg = 5 then

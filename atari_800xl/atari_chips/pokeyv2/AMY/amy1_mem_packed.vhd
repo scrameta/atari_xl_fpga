@@ -65,7 +65,7 @@ architecture packed of amy1_mem is
   signal rom_a_data : std_logic_vector(17 downto 0);
   signal rom_b_data : std_logic_vector(4 downto 0);
   signal rom_b_addr_b : std_logic_vector(9 downto 0);
-  signal xromint_hold : std_logic_vector(4 downto 0) := (others => '0');
+  signal xromint_hold_reg, xromint_hold_next : std_logic_vector(4 downto 0) := (others => '0');
 
   -- M9K3 is 128 x 36 (one block). The first 64 words are the original
   -- 30-bit harmonic state + 6 detuning bits. Unused addresses hold Rev C data:
@@ -74,9 +74,9 @@ architecture packed of amy1_mem is
   type harm_t is array (0 to 255) of std_logic_vector(35 downto 0);
   signal harm : harm_t;
   signal harm_rd : std_logic_vector(35 downto 0);
-  signal harm_hold : std_logic_vector(35 downto 0) := (others => '0');
+  signal harm_hold_reg, harm_hold_next : std_logic_vector(35 downto 0) := (others => '0');
   signal harm_q : std_logic_vector(35 downto 0);
-  signal phase_hold : std_logic_vector(19 downto 0) := (others => '0');
+  signal phase_hold_reg, phase_hold_next : std_logic_vector(19 downto 0) := (others => '0');
   signal detune_hold_reg, detune_hold_next : std_logic_vector(5 downto 0) := (others => '0');
   signal stoch_hold_reg, stoch_hold_next : std_logic_vector(5 downto 0) := (others => '0');
   signal off_new_reg, off_new_next : std_logic_vector(17 downto 0) := (others => '0');
@@ -88,9 +88,9 @@ architecture packed of amy1_mem is
   signal oldw_reg, oldw_next : std_logic_vector(35 downto 0) := (others => '0');
   signal oldh_reg, oldh_next : std_logic_vector(17 downto 0) := (others => '0');
   signal off_sum : std_logic_vector(17 downto 0);
-  signal phase_we_d : std_logic := '0';
-  signal phase_addr_d : std_logic_vector(2 downto 0) := (others => '0');
-  signal phase_data_d : std_logic_vector(19 downto 0) := (others => '0');
+  signal phase_we_reg, phase_we_next : std_logic := '0';
+  signal phase_addr_reg, phase_addr_next : std_logic_vector(2 downto 0) := (others => '0');
+  signal phase_data_reg, phase_data_next : std_logic_vector(19 downto 0) := (others => '0');
   -- ext_reset clears the Rev C state in M9K 3 (detune in bits 35..30 of words 0..63, all of
   -- words 72..119), a word per ce in the extension command's e7/e8 slot: 120 ce, about
   -- 30 us. Meanwhile the coefficients and offsets read as 0 and a command waits for its ack.
@@ -104,16 +104,16 @@ architecture packed of amy1_mem is
   signal ext_value_reg, ext_value_next : std_logic_vector(7 downto 0) := (others => '0');
   signal ext_rd_addr, offset_addr, stochastic_addr : std_logic_vector(6 downto 0);
 
-  signal voice_hold : std_logic_vector(20 downto 0) := (others => '0');
+  signal voice_hold_reg, voice_hold_next : std_logic_vector(20 downto 0) := (others => '0');
   signal voice_q : std_logic_vector(20 downto 0);
   signal voice_wr, harm_we, harm_re : std_logic;
   signal harm_waddr, harm_raddr   : std_logic_vector(7 downto 0);
   signal harm_wdata               : std_logic_vector(35 downto 0);
   constant VOICE_PAGE : std_logic_vector(3 downto 0) := "1111";   -- M9K 3 words 240..255
   -- the voice write, delayed from ce to e2 (M9K 3's write port is busy at ce)
-  signal vw_we_d   : std_logic := '0';
-  signal vw_addr_d : std_logic_vector(3 downto 0)  := (others => '0');
-  signal vw_data_d : std_logic_vector(20 downto 0) := (others => '0');
+  signal vw_we_reg,   vw_we_next   : std_logic := '0';
+  signal vw_addr_reg, vw_addr_next : std_logic_vector(3 downto 0)  := (others => '0');
+  signal vw_data_reg, vw_data_next : std_logic_vector(20 downto 0) := (others => '0');
 
 begin
 
@@ -197,14 +197,15 @@ begin
   process (clk)
   begin
     if rising_edge(clk) then
-      if ce_d2 = '1' then                  -- port B moves on to NOISE at this edge
-        xromint_hold <= rom_b_qb;
-      end if;
+      xromint_hold_reg <= xromint_hold_next;
     end if;
   end process;
 
+  -- port B moves on to NOISE at the edge that ends ce_d2
+  xromint_hold_next <= rom_b_qb when ce_d2 = '1' else xromint_hold_reg;
+
   sromint_q <= rom_b_qa;
-  xromint_q <= rom_b_qb when ce_d2 = '1' else xromint_hold;
+  xromint_q <= xromint_hold_next;
   noise_q   <= rom_b_qb(2 downto 0);
 
   ---------------------------------------------------------------------------
@@ -231,18 +232,18 @@ begin
 
   harm_wr_p: process(load_we, load_addr, load_data, ce,
                      lhpram_we, harmcurntval_we, harmbrkpoint_we,
-                     harm_hold, harmbrkpoint_wdata, harmcurntval_wdata,
-                     lhpram_wdata, harmbrkpoint_addr, phase_we_d,
-                     phase_addr_d, phase_data_d, ce_d6, ext_enable, offset_step,
+                     harm_hold_reg, harmbrkpoint_wdata, harmcurntval_wdata,
+                     lhpram_wdata, harmbrkpoint_addr, phase_we_reg,
+                     phase_addr_reg, phase_data_reg, ce_d6, ext_enable, offset_step,
                      harm_rd, phase_slot, off_sum, oldw_reg, ce_d7, offset_addr,
                      ce_d8, ext_req_reg, ext_kind_reg, ext_value_reg,
-                     ext_index_reg, ext_rd_addr, clearing, clr_addr_reg, vw_we_d, vw_addr_d, vw_data_d, ce_d2)
+                     ext_index_reg, ext_rd_addr, clearing, clr_addr_reg, vw_we_reg, vw_addr_reg, vw_data_reg, ce_d2)
     variable w : std_logic_vector(35 downto 0);
     variable n : natural range 0 to 3;
   begin
     harm_we <= '0';
     harm_waddr <= "00" & harmbrkpoint_addr;
-    harm_wdata <= (35 downto 20 => '0') & phase_data_d;
+    harm_wdata <= (35 downto 20 => '0') & phase_data_reg;
     w := (others => '0');
     if load_we = '1' and in_unit(load_addr, HARM_BASE, 6) then
       harm_we <= '1';
@@ -257,19 +258,19 @@ begin
       harm_waddr <= VOICE_PAGE & load_addr(3 downto 0);
       harm_wdata <= (35 downto 21 => '0') & load_data(20 downto 0);
     elsif ce = '1' and (lhpram_we = '1' or harmcurntval_we = '1' or harmbrkpoint_we = '1') then
-      w := harm_hold;
+      w := harm_hold_reg;
       if harmbrkpoint_we = '1' then w(15 downto 0) := harmbrkpoint_wdata; end if;
       if harmcurntval_we = '1' then w(28 downto 16) := harmcurntval_wdata; end if;
       if lhpram_we = '1' then w(29) := lhpram_wdata(0); end if;
       harm_we <= '1'; harm_wdata <= w;
-    elsif phase_we_d = '1' then
-      harm_we <= '1'; harm_waddr <= "01000" & phase_addr_d;
-    elsif vw_we_d = '1' and ce_d2 = '1' then
+    elsif phase_we_reg = '1' then
+      harm_we <= '1'; harm_waddr <= "01000" & phase_addr_reg;
+    elsif vw_we_reg = '1' and ce_d2 = '1' then
       -- the voice word merged at the last ce (high only at e2: never meets the ce, e1,
       -- e7 or e8 writes)
       harm_we <= '1';
-      harm_waddr <= VOICE_PAGE & vw_addr_d;
-      harm_wdata <= (35 downto 21 => '0') & vw_data_d;
+      harm_waddr <= VOICE_PAGE & vw_addr_reg;
+      harm_wdata <= (35 downto 21 => '0') & vw_data_reg;
     elsif ce_d7 = '1' and ext_enable = '1' and offset_step = '1' and clearing = '0' then
       w := oldw_reg;
       if phase_slot(0) = '0' then
@@ -446,33 +447,43 @@ begin
   harm_hold_regs: process(clk)
   begin
     if rising_edge(clk) then
-      if ce_d2 = '1' then
-        harm_hold <= harm_rd;
-      elsif ce_d8 = '1' and ext_req_reg = '1' and
-            (ext_kind_reg = "01" or clearing = '1') and
-            ext_rd_addr = '0' & harmbrkpoint_addr then
-        -- the core's read-modify-write at the coming ce merges harm_hold (read at
-        -- e1, before this e8 detune write): forward the new detune so it is not undone
-        if clearing = '1' then
-          harm_hold(35 downto 30) <= (others => '0');
-        else
-          harm_hold(35 downto 30) <= ext_value_reg(5 downto 0);
-        end if;
-      end if;
-      if ce_d3 = '1' then phase_hold <= harm_rd(19 downto 0); end if;
-      phase_we_d <= ce and phaseram_we;
-      if ce = '1' then
-        phase_addr_d <= phaseram_addr;
-        phase_data_d <= phaseram_wdata;
+      harm_hold_reg  <= harm_hold_next;
+      phase_hold_reg <= phase_hold_next;
+      phase_we_reg   <= phase_we_next;
+      phase_addr_reg <= phase_addr_next;
+      phase_data_reg <= phase_data_next;
+    end if;
+  end process;
+
+  harm_hold_comb: process(harm_hold_reg, harm_rd, ce_d2, ce_d8, ext_req_reg, ext_kind_reg,
+                          ext_value_reg, clearing, ext_rd_addr, harmbrkpoint_addr)
+  begin
+    harm_hold_next <= harm_hold_reg;
+    if ce_d2 = '1' then
+      harm_hold_next <= harm_rd;
+    elsif ce_d8 = '1' and ext_req_reg = '1' and
+          (ext_kind_reg = "01" or clearing = '1') and
+          ext_rd_addr = '0' & harmbrkpoint_addr then
+      -- the core's read-modify-write at the coming ce merges harm_hold (read at
+      -- e1, before this e8 detune write): forward the new detune so it is not undone
+      if clearing = '1' then
+        harm_hold_next(35 downto 30) <= (others => '0');
+      else
+        harm_hold_next(35 downto 30) <= ext_value_reg(5 downto 0);
       end if;
     end if;
   end process;
 
-  harm_q <= harm_rd when ce_d2 = '1' else harm_hold;
+  phase_hold_next <= harm_rd(19 downto 0) when ce_d3 = '1' else phase_hold_reg;
+  phase_we_next   <= ce and phaseram_we;
+  phase_addr_next <= phaseram_addr when ce = '1' else phase_addr_reg;
+  phase_data_next <= phaseram_wdata when ce = '1' else phase_data_reg;
+
+  harm_q <= harm_rd when ce_d2 = '1' else harm_hold_reg;
   harmbrkpoint_q <= harm_q(15 downto 0);
   harmcurntval_q <= harm_q(28 downto 16);
   lhpram_q <= harm_q(29 downto 29);
-  phaseram_q <= phase_hold;
+  phaseram_q <= phase_hold_reg;
 
   detune_q <= detune_hold_reg;                      -- masked when captured
   stoch_q <= stoch_hold_reg;
@@ -491,26 +502,40 @@ begin
   voice_wr <= ce and (voice18_we or voice3_we);
 
   voice_w_regs: process (clk)
-    variable w : std_logic_vector(20 downto 0);
   begin
     if rising_edge(clk) then
-      if voice_wr = '1' then
-        w := voice_q;
-        if voice18_we = '1' then w(17 downto 0)  := voice18_wdata; end if;
-        if voice3_we = '1'  then w(20 downto 18) := voice3_wdata;  end if;
-        vw_we_d   <= '1';
-        vw_addr_d <= voice18_addr;
-        vw_data_d <= w;
-      elsif ce_d2 = '1' then
-        vw_we_d   <= '0';                        -- written at this edge
-      end if;
-      if ce_d7 = '1' then
-        voice_hold <= harm_rd(20 downto 0);      -- the e6 read (e7 may reload harm_rd)
-      end if;
+      vw_we_reg      <= vw_we_next;
+      vw_addr_reg    <= vw_addr_next;
+      vw_data_reg    <= vw_data_next;
+      voice_hold_reg <= voice_hold_next;
     end if;
   end process;
 
-  voice_q   <= harm_rd(20 downto 0) when ce_d7 = '1' else voice_hold;
+  voice_w_comb: process (vw_we_reg, vw_addr_reg, vw_data_reg, voice_wr, voice_q, voice18_we, voice18_wdata,
+                         voice3_we, voice3_wdata, voice18_addr, ce_d2)
+  begin
+    vw_we_next   <= vw_we_reg;
+    vw_addr_next <= vw_addr_reg;
+    vw_data_next <= vw_data_reg;
+    if voice_wr = '1' then
+      vw_we_next   <= '1';
+      vw_addr_next <= voice18_addr;
+      vw_data_next <= voice_q;
+      if voice18_we = '1' then
+        vw_data_next(17 downto 0) <= voice18_wdata;
+      end if;
+      if voice3_we = '1' then
+        vw_data_next(20 downto 18) <= voice3_wdata;
+      end if;
+    elsif ce_d2 = '1' then
+      vw_we_next <= '0';                         -- written at this edge
+    end if;
+  end process;
+
+  -- the e6 read (e7 may reload harm_rd)
+  voice_hold_next <= harm_rd(20 downto 0) when ce_d7 = '1' else voice_hold_reg;
+
+  voice_q   <= voice_hold_next;
   voice18_q <= voice_q(17 downto 0);
   voice3_q  <= voice_q(20 downto 18);
 
