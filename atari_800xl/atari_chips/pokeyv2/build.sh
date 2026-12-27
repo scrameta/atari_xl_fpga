@@ -1246,6 +1246,9 @@ my %variants =
 				"a6_bit" => 2,
 				"a7_bit" => 3,
 				"irq_bit" => 4,
+				"adc_volume" => 3,
+				"sid_ext" => 2, #EXT IN of the SIDs: 0=GND,1=digifix,2=ADC
+				"optimisearea" => 2,
 				#"a6_bit" => 20, #force high
 				#"a7_bit" => 0, #force low
 				#"cs1_bit" => 20, #force high
@@ -1424,7 +1427,13 @@ foreach my $typeboard (sort keys %variants)
 			{
 				$sio_data_volume = $spec->{"sio_data_volume"}
 			}
-			`./init adc_volume=$adc_volume sio_data_volume=$sio_data_volume`;
+			my $sid_ext = "";
+			if (exists $spec->{"sid_ext"})
+			{
+				$sid_ext = "sid_ext=".$spec->{"sid_ext"};
+			}
+			my $initlog = `./init adc_volume=$adc_volume sio_data_volume=$sio_data_volume $sid_ext`;
+			die "init is out of date, run ./build_tools" if ($sid_ext ne "" and $initlog !~ /sid_ext/);
 			`rm -f init*.hex`;
 			`./makehexfiles`;
 			`rm -f init*.bin`;

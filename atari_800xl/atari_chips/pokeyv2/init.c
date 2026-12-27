@@ -59,6 +59,7 @@ PSG_ENVELOPE16_NEXT <= flash_do(28);
 	int sio_fifo_off = 0; // 0: the SIO FIFO is on from power up, 1: off until software turns it on
 	int sio_data_volume = 0;
 	int adc_volume = 0;
+	int sid_ext = 0; // SIDMAX, both SIDs: 0=GND,1=digifix,2=ADC
 	int post_divide = 0b10100000;
 	int gtia_enable = 0b1100;
 	int psg_freq = 0;
@@ -89,6 +90,11 @@ PSG_ENVELOPE16_NEXT <= flash_do(28);
 				sio_data_volume = atoi(argv[i]+eq+1);
 				printf("sio_data_volume:%d\n",sio_data_volume);
 			}
+			else if (strncmp(argv[i],"sid_ext",eq)==0)
+			{
+				sid_ext = atoi(argv[i]+eq+1);
+				printf("sid_ext:%d\n",sid_ext);
+			}
 		}
 	}
 
@@ -111,6 +117,8 @@ PSG_ENVELOPE16_NEXT <= flash_do(28);
 	buffer[5] = 0xff; // enable_all
 
 	buffer[6] = 0x10; // enable_all
+	buffer[6] |= (sid_ext&3)<<0;
+	buffer[6] |= (sid_ext&3)<<2;
 	buffer[7] = 0xff; // enable_all
 
 	// 0x80(0x200 8-bit) adpcm step table - 90
