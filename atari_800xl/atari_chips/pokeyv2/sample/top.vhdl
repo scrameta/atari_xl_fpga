@@ -331,7 +331,9 @@ BEGIN
 
 			data_out=>adpcm_decoded,
 
-			dirty=>data_request,
+			-- The channels count while their DMA is off, too (they give the IRQs), but then their
+			-- data isn't used, so it isn't fetched: the copper can have those sample RAM cycles.
+			dirty=>data_request and dma_on_reg,
 
 			data_request => adpcm_data_request,
 			data_ready => adpcm_data_ready_reg,
