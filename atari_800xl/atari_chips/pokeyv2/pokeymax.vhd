@@ -870,7 +870,7 @@ bus_adapt : entity work.slave_timing_6502
 -- The sample RAM takes no access while it finishes a write (SAMPLE_RAM_BUSY), and a copper write can
 -- start in the clock before a 6502 access. So a 6502 access to RAMDATA or RAMDATAINC ($D286/$D287)
 -- waits until it is done: 1 clock, or up to 8 for a page in the RAMs' ninth bits.
-CPU_WAIT <= SAMPLE_RAM_BUSY when enable_sample=1 and CPU_ADDR_IN(7 downto 1)="1000011" else '0';
+CPU_WAIT <= SAMPLE_RAM_BUSY and RESTRICT_CAPABILITY_REG(4) when enable_sample=1 and CPU_ADDR_IN(7 downto 1)="1000011" else '0';
 CPU_REQUEST <= (CPU_BUS_REQUEST or CPU_PENDING_REG) and not(CPU_WAIT);
 
 COPPER_CYCLE <= COPPER_REQUEST and not(CPU_REQUEST) and not(CPU_AFTER_REG) and
