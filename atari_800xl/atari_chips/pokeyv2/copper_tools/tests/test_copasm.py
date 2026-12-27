@@ -26,6 +26,8 @@ STORE $0D         | CC 0D
 LDA (R14)+        | CD
 INC R5            | CE 05
 RSUB R4           | CF 04
+SPLIT R12         | C3 0C
+MUL R11           | C9 0B
 SIGNAL 7          | D7
 LDT $1234, R7     | D8 34 12 07
 JZ $1234, R1      | D9 34 12 01

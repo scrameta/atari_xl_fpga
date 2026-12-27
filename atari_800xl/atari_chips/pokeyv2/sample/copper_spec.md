@@ -1,4 +1,4 @@
-# PokeyMAX copper — spec v0.12
+# PokeyMAX copper — spec v0.13
 
 A small list processor in PokeyMAX's sample engine. It plays register-write programs from sample memory on a timer, so music, sound effects and I/O sequences cost the 6502 nothing per frame. In the spirit of the Amiga copper, it mostly moves values into registers and waits. With the copper++ instructions (an accumulator, 16 registers per thread, tables and branches), it can also run note engines for any chip from a few parameters per note.
 
@@ -15,6 +15,7 @@ Changes from v0.4, the last spec in the repo:
 - **New in v0.10: `LDA TICK`** reads a tick counter (sections 3.2 and 5).
 - **New in v0.11: more arithmetic.** `LDT`, `JZ` and `JNZ` with an `Rn`, `INC` and `RSUB` (section 3.2).
 - **New in v0.12: `LDA (R14)+`** loads from sample RAM through the same pointer as `STORE` (section 3.3). It replaces `STOREA`, which stored a byte and added it to ACC, and has its opcode, `$CD`, now without an operand.
+- **New in v0.13: `SPLIT`** takes a byte apart into its two nibbles, and **`MUL`** multiplies two bytes (section 3.2).
 - Logic measured with yosys (section 10).
 
 Items marked **[open]** still need a decision. copper_pain_points.md lists what got in the way of the first programs, with further proposals.
@@ -129,6 +130,8 @@ In the encodings, `ii` is the byte with `io`, and `lo hi` a 16-bit sample RAM ad
 | `11110111 nn` | 2 | `SUB Rn` | `ACC -= Rn`; C = borrow |
 | `11001111 nn` | 2 | `RSUB Rn` | `ACC = Rn - ACC`; C = borrow (1 if Rn was below ACC) |
 | `11001110 nn` | 2 | `INC Rn` | `Rn += 1`; ACC and C stay |
+| `11000011 nn` | 2 | `SPLIT Rn` | `Rn = ACC >> 4`, `ACC = ACC & 15`: the high nibble and the low one |
+| `11001001 nn` | 2 | `MUL Rn` | `Rn:ACC = ACC * Rn`, unsigned: the high byte of the product goes to `Rn`, the low one to ACC |
 | `11111110` | 1 | `LDA TICK` | `ACC` = the tick counter (section 5) |
 | `11111000 lo hi` | 3 | `LDT addr` | `ACC = RAM[addr + ACC]` (16-bit address, ACC added unsigned) |
 | `11011000 lo hi nn` | 4 | `LDT addr, Rn` | `ACC = RAM[addr + Rn]` (the same, with Rn as the index) |
@@ -145,6 +148,24 @@ In the encodings, `ii` is the byte with `io`, and `lo hi` a 16-bit sample RAM ad
 - A loop upwards over a table: `INC` the index, and count with `DJNZ` in another register.
 - ACC and C are part of the thread's context, and survive waits and context switches.
 - R0–R15 live in the context area, so each `Rn` access is one RAM access (section 4). A host start loads R0–R7 from its `CPARAM`s; a `FORK` leaves the registers as they were.
+- `SPLIT` alone also gives a shift right by 4 (`SPLIT Rn`, `LDA Rn`) or a mask with 15 (ignore `Rn`).
+- `MUL` overwrites its register, so copy a value that is needed again first. `Rn` alone is `ACC * Rn / 256`: a volume or other fraction of 256.
+- A 16-bit value times a byte takes two `MUL`s:
+
+```
+; R1:R0 = R3:R2 * ACC / 256, the top 16 bits of the product
+        STA  R0
+        STA  R1
+        LDA  R2
+        MUL  R0             ; R0 = the high byte of R2 * ACC
+        LDA  R3
+        MUL  R1             ; R1:ACC = R3 * ACC
+        ADD  R0
+        STA  R0
+        JNC  done
+        INC  R1
+done:
+```
 
 ### 3.3 The pointer: `STORE` and `LDA (R14)+`
 
@@ -197,7 +218,7 @@ These stop the thread and set its error flag:
 - stack overflow (a 9th level);
 - `RET` with an empty stack;
 - a `STORE` or `LDA (R14)+` pointer in the context area;
-- a reserved opcode: `$C3`, `$C9`, `$DB-$DF`.
+- a reserved opcode: `$DB-$DF`.
 
 There are no timeouts: a `WAITBIT` on a bit that never changes stalls its thread until it is stopped.
 
@@ -377,6 +398,10 @@ The next ones went through GHDL's Verilog output, which gives other totals, so v
 | with `RSUB` (v0.11) | 1473 | 380 |
 | `CSIG` ends the signal IRQ | 1476 | 380 |
 | `LDA (R14)+` instead of `STOREA` (v0.12) | 1467 | 380 |
+| with `SPLIT` | 1477 | 380 |
+| with `MUL` (v0.13), and one 9-bit embedded multiplier | 1513 | 380 |
+
+Quartus, the whole `full_quad` build with `SPLIT` and `MUL`: 15,254 of 15,840 LEs, against 15,326 in the build before. The combinational functions went up by 28, the registers by 1 and the 9-bit multipliers from 55 to 56; the fitter packed the rest better.
 
 - No M9K: all thread state is in sample RAM.
 - Yosys maps muxes and state machines less tightly than Quartus, so these are upper bounds; the Quartus fitter report for the `full_quad` build is the real figure.
