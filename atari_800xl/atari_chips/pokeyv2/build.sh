@@ -294,7 +294,7 @@ my %variants =
 				"a7_bit" => 2,
 				"gtia_audio_bit" => 3, 
 				"enable_sio_fifo" => 1,
-				"sample_ram_size" => 46080,  # 45K in 40 M9Ks (9th bits), leaves one for the SIO FIFO
+				"sample_ram_size" => 43008,  # 42K in 41 M9Ks, the 42nd is the SIO FIFO
 			},
 			"stereo_u1mb_auto" =>
 			{
@@ -327,7 +327,7 @@ my %variants =
 				"enable_sample" => 1,
 				"enable_flash" => 1,
 				"enable_sio_fifo" => 1,
-				"sample_ram_size" => 46080,  # 45K in 40 M9Ks (9th bits), leaves one for the SIO FIFO
+				"sample_ram_size" => 43008,  # 42K in 41 M9Ks, the 42nd is the SIO FIFO
 			},
 			"quad_sid" =>
 			{
@@ -352,7 +352,7 @@ my %variants =
 				"a5_bit" => 2,
 				"a7_bit" => 3,
 				"enable_sio_fifo" => 1,
-				"sample_ram_size" => 46080,  # 45K in 40 M9Ks (9th bits), leaves one for the SIO FIFO
+				"sample_ram_size" => 43008,  # 42K in 41 M9Ks, the 42nd is the SIO FIFO
 			},
 #			"basic" =>
 #			{
@@ -407,7 +407,7 @@ my %variants =
 				"optimisearea" => 2,
 				"sigmadelta_implementation" => 2,
 				"enable_sio_fifo" => 1,
-				"sample_ram_size" => 41984,  # 41K: the 42nd M9K is the SIO FIFO
+				"sample_ram_size" => 43008,  # 42K in 41 M9Ks, the 42nd is the SIO FIFO
 			},
 		},
 		"10M16SCU169C8G" =>
@@ -699,7 +699,7 @@ my %variants =
 				"pll_v2" => 0, 
 				"optimisearea" => 2,
 				"enable_sio_fifo" => 1,
-				"sample_ram_size" => 41984,  # 41K: the 42nd M9K is the SIO FIFO
+				"sample_ram_size" => 43008,  # 42K in 41 M9Ks, the 42nd is the SIO FIFO
 			},
 			"full_stereo_spdif" =>
 			{
@@ -1102,7 +1102,6 @@ my %variants =
 				"enable_flash" => 1,
 				"enable_spdif" => 0,
 				"enable_ps2" => 0,
-				#"sample_ram_size" => 46080,
 				"fancy_switch_bit" => 1,
 				"a4_bit" => 2,
 				"a5_bit" => 3,
@@ -1123,7 +1122,7 @@ my %variants =
 				"pll_v2" => 0, 
 				"optimisearea" => 2,
 				"enable_sio_fifo" => 1,
-				"sample_ram_size" => 41984,  # 41K: the 42nd M9K is the SIO FIFO
+				"sample_ram_size" => 43008,  # 42K in 41 M9Ks, the 42nd is the SIO FIFO
 			},
 			"full_stereo_sample_nofifo" =>
 			{
@@ -1137,7 +1136,6 @@ my %variants =
 				"enable_flash" => 1,
 				"enable_spdif" => 0,
 				"enable_ps2" => 0,
-				#"sample_ram_size" => 46080,
 				"fancy_switch_bit" => 1,
 				"a4_bit" => 2,
 				"a5_bit" => 3,
@@ -1157,7 +1155,7 @@ my %variants =
 				"sio_data_volume"=>2,
 				"pll_v2" => 0, 
 				"optimisearea" => 1,
-				"enable_sio_fifo" => 0,  # trial: as before the FIFO, for its size
+				"enable_sio_fifo" => 0,  # trial: without the FIFO, for its size
 				"sample_ram_size" => 43008,
 			},
 			"full_stereo_spdif" =>

@@ -10,7 +10,7 @@ O="--std=08 -frelaxed -fsynopsys --workdir=$W"
 sed 's/^when "111" =>/when others =>/' sample/adpcm.vhdl > $W/src/adpcm.vhdl
 sed '/^flash_on : if/,/^end generate;/d; s/: work\./: entity work./' pokeymax.vhd > $W/src/pokeymax.vhd
 ghdl -a -Wno-hide -Wno-binding $O complete_address_decoder.vhdl synchronizer.vhdl syncreset_enable_divider.vhd enable_divider.vhdl \
-   delay_line.vhdl wide_delay_line.vhdl latch_delay_line.vhdl audiotypes.vhdl generic_ram_infer.vhdl m9k_grouped.vhdl \
+   delay_line.vhdl wide_delay_line.vhdl latch_delay_line.vhdl audiotypes.vhdl generic_ram_infer.vhdl generic_ram_infer_1r1w.vhdl m9k_grouped.vhdl sample_ram_42k.vhdl \
    flash_controller.vhd stereo_detect.vhd iox_glue.vhdl slave_timing_6502.vhd pll_reset_sync.vhdl \
    simple_low_pass_filter.vhdl sigmadelta_1storder.vhd sigmadelta_2ndorder.vhd sigmadelta_dither.vhd \
    sigmadelta_2ndorder_dither.vhd filtered_sigmadelta.vhd pokey/pokey_*.vhdl pokey/pokey.vhdl phi_mult.vhdl \
@@ -30,7 +30,7 @@ python3 copper_tools/copasm.py tb_sample_read/background.cop -o $W/background.bi
 od -An -v -tu1 -w1 $W/background.bin > $W/background.txt
 cd $W
 # the parts side by side, about a minute; PARTS picks some of them
-PARTS=${PARTS:-0 1 2}
+PARTS=${PARTS:-0 1 2 3}
 rm -f part?.log
 pids=()
 for part in $PARTS; do
