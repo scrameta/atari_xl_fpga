@@ -1468,7 +1468,7 @@ foreach my $typeboard (sort keys %variants)
 			`cp *.vhd* $dir`;
 			`cp iox_glue$board.vhdl $dir/iox_glue.vhdl 2> /dev/null`;
 	
-			`cp $type$board.vhd $dir/$type.vhd`;
+			`cp $type$board.vhd $dir/$type.vhd 2> /dev/null`; # only SIDMAX has its own top level, all PokeyMAX boards share pokeymax.vhd
 			`cp $type$board.qsf $dir/$type.qsf`;
 		
 			`cp slave_timing_6502$bus.vhd $dir/slave_timing_6502.vhd`;
