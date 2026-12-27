@@ -342,6 +342,9 @@ ARCHITECTURE vhdl OF pokeymax IS
 	signal BUS_OE : std_logic;
 
 	signal CPU_REQUEST : std_logic;
+	signal CPU_BUS_REQUEST : std_logic;   -- the 6502's request, from the bus
+	signal CPU_PENDING_REG : std_logic;   -- ... waiting for the sample RAM
+	signal CPU_WAIT : std_logic;
 	signal CPU_ADDR_IN : std_logic_vector(7 downto 0);
 	signal CPU_WRITE_DATA : std_logic_vector(7 downto 0);
 	signal CPU_WRITE_N : std_logic;
@@ -842,7 +845,7 @@ bus_adapt : entity work.slave_timing_6502
 		bus_rw_n => W_N,
 
 		-- request for a memory bus cycle (read or write)
-		BUS_REQUEST => CPU_REQUEST,
+		BUS_REQUEST => CPU_BUS_REQUEST,
 		ADDR_IN => CPU_ADDR_IN,
 		DATA_IN => CPU_WRITE_DATA,
 		RW_N => CPU_WRITE_N,
@@ -864,6 +867,12 @@ bus_adapt : entity work.slave_timing_6502
 -- once: device read data (DO_MUX) is combinational from ADDR_IN, so it is valid with the ack.
 -- A copper write to AMY's command registers ($D2C0-$D2C3) waits while AMY's FIFO is full,
 -- so it is never dropped (the copper holds its request until the ack).
+-- The sample RAM takes no access while it finishes a write (SAMPLE_RAM_BUSY), and a copper write can
+-- start in the clock before a 6502 access. So a 6502 access to RAMDATA or RAMDATAINC ($D286/$D287)
+-- waits until it is done: 1 clock, or up to 8 for a page in the RAMs' ninth bits.
+CPU_WAIT <= SAMPLE_RAM_BUSY when enable_sample=1 and CPU_ADDR_IN(7 downto 1)="1000011" else '0';
+CPU_REQUEST <= (CPU_BUS_REQUEST or CPU_PENDING_REG) and not(CPU_WAIT);
+
 COPPER_CYCLE <= COPPER_REQUEST and not(CPU_REQUEST) and not(CPU_AFTER_REG) and
 	not(AMY_FULL and COPPER_WRITE_ENABLE and to_sl(COPPER_ADDR(7 downto 2) = "110000"));
 COPPER_ACK <= COPPER_CYCLE;
@@ -877,9 +886,11 @@ process(clk,reset_n)
 begin
 	if (reset_n='0') then
 		CPU_AFTER_REG <= '0';
+		CPU_PENDING_REG <= '0';
 		SERIN_POP_REG <= '0';
 	elsif (clk'event and clk='1') then
 		CPU_AFTER_REG <= CPU_REQUEST;
+		CPU_PENDING_REG <= (CPU_BUS_REQUEST or CPU_PENDING_REG) and CPU_WAIT;
 		-- The SIO FIFO pops a clock after the read: the 6502's data is taken in the
 		-- CPU_AFTER_REG cycle (slave_timing's BUS_ACK), the copper's at its ack.
 		SERIN_POP_REG <= SERIN_READ;
