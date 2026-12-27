@@ -103,7 +103,7 @@ Threads couldn't tell the time. That meant:
 - they couldn't timestamp an event;
 - they couldn't reproduce the engine's global 8 ms grid (item 6).
 
-**Now:** `LDA TICK` (`$FE`) gives the low byte of a tick counter that all threads share (spec §5).
+**Now:** `LDA TICK` gives the low byte of a tick counter that all threads share (spec §5).
 It costs about 33 LUTs and 8 flip-flops. The players don't use it.
 
 ## 6. The one difference from the engine: release decay timing
