@@ -64,6 +64,7 @@ PORT
 
 	-- SIO receive FIFO (SIO_FIFO_DEPTH_LOG2 > 0), see sio_fifo_spec.md
 	SERIN_POP : in std_logic := '0';                          -- one clock, after a completed read of SERIN
+	SIO_FIFO_OFF : in std_logic := '0';                       -- saved setting: a change to 1 sets both borders to 0, to 0 sets them to $10
 	SIO_EXT_WE : in std_logic := '0';                         -- write DATA_IN to FIFO register SIO_EXT_ADDR:
 	SIO_EXT_ADDR : in std_logic_vector(2 downto 0) := "000";  --   0 command ($D20C), 1 SIOBORDER, 2 SIOCTL, 3 SIODIV, 4 SIOTHR
 	SIO_EXT_DO : out std_logic_vector(7 downto 0)             -- read back of SIO_EXT_ADDR (1-4)
@@ -1538,6 +1539,8 @@ end generate;
 	--   window), $00-$7F flush, %10aaaaaa border, %11aaaaaa border and default;
 	--   1 SIOBORDER (the default, also sets the border); 2 SIOCTL (bit 7: flush strobe);
 	--   3 SIODIV; 4 SIOTHR
+	--   Both borders start at $10. SIO_FIFO_OFF (saved in flash) sets them only when it
+	--   changes, so writing its register with the same value leaves a border set by software.
 	---------------------------------------------------------------------------
 	fifo_on : if SIO_FIFO_DEPTH_LOG2 > 0 generate
 		constant L : natural := SIO_FIFO_DEPTH_LOG2;
@@ -1554,6 +1557,8 @@ end generate;
 		signal active_reg, active_next : std_logic;
 		signal border_reg, border_next : std_logic_vector(5 downto 0);
 		signal default_reg, default_next : std_logic_vector(5 downto 0);
+		constant border_on : std_logic_vector(5 downto 0) := "010000";  -- $10: AUDF3 0-15, as Simius' board
+		signal off_reg : std_logic;
 		signal ctl_reg, ctl_next : std_logic_vector(3 downto 0);
 		signal div_reg, div_next : std_logic_vector(7 downto 0);
 		signal thr_reg, thr_next : std_logic_vector(7 downto 0);
@@ -1570,8 +1575,9 @@ end generate;
 				wr_ptr_reg <= (others=>'0');
 				rd_ptr_reg <= (others=>'0');
 				active_reg <= '0';
-				border_reg <= (others=>'0');
-				default_reg <= (others=>'0');
+				border_reg <= border_on;
+				default_reg <= border_on;
+				off_reg <= '0';
 				ctl_reg <= (others=>'0');
 				div_reg <= (others=>'0');
 				thr_reg <= (others=>'0');
@@ -1584,6 +1590,7 @@ end generate;
 				active_reg <= active_next;
 				border_reg <= border_next;
 				default_reg <= default_next;
+				off_reg <= SIO_FIFO_OFF;
 				ctl_reg <= ctl_next;
 				div_reg <= div_next;
 				thr_reg <= thr_next;
@@ -1626,10 +1633,19 @@ end generate;
 			audf3_reg = x"00" and unsigned(audf2_reg) < resize(unsigned(border_reg), 8) else '0';
 
 		-- the register writes, flushes and the mode
-		process(SIO_EXT_WE, SIO_EXT_ADDR, data_in, initmode, border_reg, default_reg, ctl_reg, div_reg, thr_reg)
+		process(SIO_EXT_WE, SIO_EXT_ADDR, data_in, initmode, border_reg, default_reg, ctl_reg, div_reg, thr_reg, SIO_FIFO_OFF, off_reg)
 		begin
 			border_next <= border_reg;
 			default_next <= default_reg;
+			if (SIO_FIFO_OFF /= off_reg) then
+				if (SIO_FIFO_OFF = '1') then
+					border_next <= (others=>'0');
+					default_next <= (others=>'0');
+				else
+					border_next <= border_on;
+					default_next <= border_on;
+				end if;
+			end if;
 			ctl_next <= ctl_reg;
 			div_next <= div_reg;
 			thr_next <= thr_reg;

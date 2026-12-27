@@ -25,6 +25,7 @@ architecture sim of tb_sio_fifo is
   signal ext_we : std_logic := '0';
   signal ext_addr : std_logic_vector(2 downto 0) := "111";
   signal ext_do : std_logic_vector(7 downto 0);
+  signal fifo_off : std_logic := '0';      -- the saved setting
 
   -- UART model
   type bytes_t is array (0 to 2047) of std_logic_vector(7 downto 0);
@@ -66,7 +67,7 @@ begin
       IRQ_N_OUT => irq_n, SIO_OUT1 => sio_out, SIO_OUT2 => open, SIO_OUT3 => open,
       SIO_CLOCKIN_IN => '1', SIO_CLOCKIN_OUT => open, SIO_CLOCKIN_OE => open, SIO_CLOCKOUT => open,
       POT_RESET => open,
-      SERIN_POP => serin_pop, SIO_EXT_WE => ext_we, SIO_EXT_ADDR => ext_addr, SIO_EXT_DO => ext_do);
+      SERIN_POP => serin_pop, SIO_FIFO_OFF => fifo_off, SIO_EXT_WE => ext_we, SIO_EXT_ADDR => ext_addr, SIO_EXT_DO => ext_do);
 
   -- UART transmitter: 8N1, LSB first, back to back
   uart : process
@@ -177,6 +178,23 @@ begin
     tick(10);
     reset_n <= '1';
     tick(10);
+
+    ---------------------------------------------------------------- 0. the power-up setting
+    report "0. on from reset (border $10), with nothing written to the FIFO registers";
+    ext_addr <= "001"; tick; check(ext_do = x"10", "0: SIOBORDER is $10"); ext_addr <= "111";
+    setup_audf(15);                                       -- the last divisor below the border
+    wr(14, x"20");
+    send(3, 44 * 32, -1, 600);                            -- divisor 15: 2*(15+7) cycles a bit
+    wait_sent;                                            -- nobody reading
+    for i in 0 to 2 loop
+      rd(13, v); check(v = pat(600 + i), "0: byte " & integer'image(i));
+    end loop;
+    rd(15, v); check(v(5) = '1', "0: no overrun");
+    wr(14, x"00");
+
+    report "0b. the setting loads as off: border 0";
+    fifo_off <= '1'; tick(3);
+    ext_addr <= "001"; tick; check(ext_do = x"00", "0b: SIOBORDER is 0"); ext_addr <= "111";
 
     ---------------------------------------------------------------- 1. border 0: plain POKEY
     report "1. transparent (border 0)";
@@ -356,6 +374,22 @@ begin
     ext_addr <= "001"; tick; check(ext_do = x"04", "8: %11aaaaaa sets the default"); ext_addr <= "111";
     ext(0, x"82");                                        -- %10: temporary only
     ext_addr <= "001"; tick; check(ext_do = x"04", "8: %10aaaaaa leaves the default"); ext_addr <= "111";
+
+    ---------------------------------------------------------------- 9. changing the setting
+    report "9. the setting changes the borders, and only when it changes";
+    ext(1, x"08"); tick(100);                             -- the setting is still off
+    ext_addr <= "001"; tick; check(ext_do = x"08", "9: a border from software stays"); ext_addr <= "111";
+    fifo_off <= '0'; tick(3);
+    ext_addr <= "001"; tick; check(ext_do = x"10", "9: on sets $10"); ext_addr <= "111";
+    setup_audf(0); wr(14, x"20");
+    send(3, 448, -1, 700); wait_sent;
+    for i in 0 to 2 loop
+      rd(13, v); check(v = pat(700 + i), "9: on, byte " & integer'image(i));
+    end loop;
+    fifo_off <= '1'; tick(3);
+    ext_addr <= "001"; tick; check(ext_do = x"00", "9: off sets 0"); ext_addr <= "111";
+    wr(10, x"00"); send(2, 448, -1, 710); wait_sent;
+    rd(15, v); check(v(5) = '0', "9: off, two unread bytes overrun as on a plain POKEY");
 
     tick(100);
     if errors = 0 then report "ALL PASSED"; else report integer'image(errors) & " FAILURES" severity failure; end if;
