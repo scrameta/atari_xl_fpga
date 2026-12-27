@@ -48,6 +48,7 @@ my %variants =
 				"a4_bit" => 1,
 				"ext_bits"=> 1,
 				"cs0_bit" => 0, #force low
+				"enable_sio_fifo" => 1,
 			},
 		}
 	},
