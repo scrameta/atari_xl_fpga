@@ -1108,7 +1108,8 @@ POKEY_AUDIO_SIGNED(0) <= DCB_OUT(0);
 		pokeyx : entity work.pokey
 		GENERIC MAP
 		(
-			custom_keyboard_scan => 2
+			custom_keyboard_scan => 2,
+			SIO_RECEIVE => 0
 		)
 		PORT MAP(CLK => CLK,
 				 ENABLE_179 => ENABLE_CYCLE,
