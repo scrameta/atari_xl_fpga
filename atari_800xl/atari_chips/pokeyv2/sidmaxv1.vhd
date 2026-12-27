@@ -37,16 +37,18 @@ ENTITY sidmax IS
 		ext_bits : integer := 3; 
 
 		enable_config : integer := 1;
+		enable_amy : integer := 0;
 		enable_psg : integer := 0;
 		enable_covox : integer := 0;
 		enable_sample : integer := 0;
 		enable_flash : integer := 0;
 		enable_spdif: integer := 0;
 		enable_adc: integer := 1;
+		enable_copper: integer := 0;
 	
 		sid_wave_base : integer := 42496; --to_integer(unsigned(x"a600"));
 
-		sample_ram_size : integer := 43008; --to_integer(unsigned(x"a600"));
+		sample_ram_size : integer := 43008; -- 42K or 64K (65536): CAPABILITY2 has no others
 
 		flash_addr_bits : integer := 16;
 
@@ -148,18 +150,25 @@ ARCHITECTURE vhdl OF sidmax IS
 	-- WRITE ENABLES
 	SIGNAL POKEY_WRITE_ENABLE : STD_LOGIC_VECTOR(3 downto 0);		
 	
+	SIGNAL AMY_WRITE_ENABLE : STD_LOGIC_VECTOR(1 downto 0);	
+	
 	SIGNAL SID_READ_ENABLE : STD_LOGIC_VECTOR(1 downto 0);	
 	SIGNAL SID_WRITE_ENABLE : STD_LOGIC_VECTOR(1 downto 0);	
 
 	SIGNAL PSG_WRITE_ENABLE : STD_LOGIC_VECTOR(1 downto 0);	
 
 	SIGNAL SAMPLE_WRITE_ENABLE : STD_LOGIC;	
+	SIGNAL SAMPLE_READ_ENABLE : STD_LOGIC;     -- a 6510 read
+	SIGNAL SAMPLE_READ_STEPPED : STD_LOGIC;    -- a read of RAMDATAINC made the last step of its address
+	SIGNAL SAMPLE_STEP_BACK : STD_LOGIC;       -- undo that step, before a 6510 write to RAMDATAINC
 	SIGNAL CONFIG_WRITE_ENABLE : STD_LOGIC;	
 	
 	-- DATA OUTS
 	type DO_TYPE is array (NATURAL range <>) of std_logic_vector(7 downto 0);
 	
 	SIGNAL POKEY_DO : DO_TYPE(3 downto 0);	
+	
+	SIGNAL AMY_DO : DO_TYPE(1 downto 0);
 	
 	SIGNAL SID_DO : DO_TYPE(1 downto 0);
 	SIGNAL SID_DRIVE_DO : std_logic_vector(1 downto 0);
@@ -186,8 +195,6 @@ ARCHITECTURE vhdl OF sidmax IS
 	
 	signal POKEY_IRQ : std_logic_vector(3 downto 0);
 
-	signal ADDR_IN : std_logic_vector(7 downto 0);
-	signal WRITE_DATA : std_logic_vector(7 downto 0);
 	signal DEVICE_ADDR : std_logic_vector(3 downto 0);
 
 	signal POKEY_AUDIO_UNSIGNED : UNSIGNED_AUDIO_TYPE(3 downto 0);	
@@ -207,6 +214,12 @@ ARCHITECTURE vhdl OF sidmax IS
 	signal POKEY_PROFILE_ADDR : std_logic_vector(5 downto 0);
 	signal POKEY_PROFILE_REQUEST : std_logic;
 	signal POKEY_PROFILE_READY : std_logic;
+
+	-- AMY
+	signal AMY_AUDIO_SIGNED : SIGNED_AUDIO_TYPE(1 downto 0);
+	signal AMY_FLASH_ADDR : std_logic_vector(16 downto 0);   -- the image is 2K words: bits 10..0 used
+	signal AMY_FLASH_ROMREQUEST : std_logic;
+	signal AMY_FLASH_ROMREADY : std_logic;
 
 	-- SID
 	signal SID_CLK_ENABLE : std_logic;
@@ -272,8 +285,13 @@ ARCHITECTURE vhdl OF sidmax IS
 	signal BUS_DATA : std_logic_vector(7 downto 0);
 	signal BUS_OE : std_logic;
 
-	signal REQUEST : std_logic;
-	signal WRITE_N : std_logic;
+	signal CPU_REQUEST : std_logic;
+	signal CPU_BUS_REQUEST : std_logic;   -- the 6510's request, from the bus
+	signal CPU_PENDING_REG : std_logic;   -- ... waiting for the sample RAM
+	signal CPU_WAIT : std_logic;
+	signal CPU_ADDR_IN : std_logic_vector(7 downto 0);
+	signal CPU_WRITE_DATA : std_logic_vector(7 downto 0);
+	signal CPU_WRITE_N : std_logic;
 
 	signal DO_MUX : std_logic_vector(7 downto 0);
 	signal DRIVE_DO_MUX : std_logic;
@@ -323,13 +341,18 @@ ARCHITECTURE vhdl OF sidmax IS
 	signal addr_decoded4 : std_logic_vector(15 downto 0);	
 	signal CONFIG_ENABLE_REG : std_logic;
 	signal CONFIG_ENABLE_NEXT: std_logic;
+	signal CONFIG_PAGE2 : std_logic;      -- $E0-$EF, just before the config at $F0 (CAPABILITY2, RESTRICT2)
+	signal RESTRICT2_REG : std_logic;     -- RESTRICT2 bit 0: the copper's registers visible
+	signal RESTRICT2_NEXT : std_logic;
 	
 	-- SAMPLE/COVOX
 	signal SAMPLE_AUDIO_SIGNED : SIGNED_AUDIO_TYPE(1 downto 0);	
 	signal SAMPLE_IRQ : std_logic;
 	signal SAMPLE_RAM_ADDRESS : std_logic_vector(15 downto 0);
 	signal SAMPLE_RAM_WRITE_ENABLE : std_logic;
-	signal SAMPLE_RAM_DATA : std_logic_vector(7 downto 0);
+	signal SAMPLE_RAM_READ_DATA : std_logic_vector(7 downto 0);
+	signal SAMPLE_RAM_BUSY : std_logic;
+	signal SAMPLE_RAM_WRITE_DATA : std_logic_vector(7 downto 0);
 
 	signal ADPCM_STEP_ADDR : std_logic_vector(6 downto 0);
 	signal ADPCM_STEP_REQUEST : std_logic;
@@ -360,8 +383,8 @@ ARCHITECTURE vhdl OF sidmax IS
 	signal CONFIG_FLASH_ADDR : std_logic_vector(0 downto 0);
 
 	-- capability restriction
-	signal RESTRICT_CAPABILITY_REG : std_logic_vector(4 downto 0);
-	signal RESTRICT_CAPABILITY_NEXT : std_logic_vector(4 downto 0);
+	signal RESTRICT_CAPABILITY_REG : std_logic_vector(5 downto 0);
+	signal RESTRICT_CAPABILITY_NEXT : std_logic_vector(5 downto 0);
 	signal readreq_s : std_logic;
 	signal writereq_s : std_logic;
 	-- 0=stereo off
@@ -425,6 +448,25 @@ ARCHITECTURE vhdl OF sidmax IS
 
 	signal SIO_AUDIO_UNSIGNED : unsigned(15 downto 0);	
 
+	-- copper
+	signal ENABLE_SCANLINE : std_logic_vector(3 downto 0);   -- of each pokey, the first one's is used
+	signal COPPER_AREA_EN : std_logic_vector(8 downto 0);
+	signal COPPER_ACK : std_logic;
+	signal COPPER_REQUEST : std_logic;
+	signal COPPER_ADDR : std_logic_vector(7 downto 0);
+	signal COPPER_WRITE_ENABLE : std_logic;
+	signal COPPER_DO : std_logic_vector(7 downto 0);
+
+	-- arbitrate copper and 6510
+	signal COPPER_CYCLE : std_logic;      -- the copper has the device bus this cycle
+
+	signal AMY_FULL : std_logic;          -- AMY's write FIFO is full: a copper write to it waits
+	signal CPU_AFTER_REG : std_logic;     -- the cycle after a 6510 access: its read data is taken then
+	signal REQUEST : std_logic;
+	signal ADDR_IN : std_logic_vector(7 downto 0);
+	signal WRITE_DATA : std_logic_vector(7 downto 0);
+	signal WRITE_N : std_logic;
+
 	-- paddles
 	signal PADDLE_ADJ : std_logic_vector(7 downto 0);
 
@@ -434,6 +476,38 @@ ARCHITECTURE vhdl OF sidmax IS
 	        ret := std_logic_vector(to_unsigned(character'pos(a(x)), 8));
 	    return ret;
 	end function getByte;
+
+	function to_sl(b : boolean) return std_logic is
+	begin
+		if b then return '1';
+		else return '0';
+		end if;
+	end function to_sl;
+
+	-- flash requesters that exist in this build (bit n = flash_req(n+1))
+	constant flash_req_enable : std_logic_vector(8 downto 0) :=
+	(
+		0 => '1',                                              -- cpu
+		1 => '1',                                              -- config regs
+		2 => to_sl(enable_sample=1),                           -- adpcm step table
+		3 => '1',                                              -- sid 1 tables
+		4 => '1',                                              -- sid 2 tables
+		5 => to_sl(enable_psg=1),                              -- psg volume profile
+		6 => '1',                                              -- pokey mixing profile
+		7 => '0',                                              -- (adc fir coefficients on pokeymax)
+		8 => to_sl(enable_amy=1)                               -- amy rom tables
+	);
+
+	-- mixer L/R channel pairs that exist in this build
+	constant mixer_ch_enable : std_logic_vector(5 downto 0) :=
+	(
+		0 => '1',                                              -- pokey 0/1
+		1 => '1',                                              -- pokey 2/3
+		2 => to_sl(enable_covox=1 or enable_sample=1),         -- covox/sample
+		3 => '1',                                              -- sid
+		4 => to_sl(enable_psg=1),                              -- psg
+		5 => to_sl(enable_amy=1)                               -- amy
+	);
 
 	function MIN(LEFT, RIGHT: INTEGER) return INTEGER is
 	begin
@@ -499,7 +573,8 @@ flash_on : if enable_flash=1 generate
 	flash_controller_inst : entity work.flash_controller
 	generic map
 	(
-		addr_bits =>flash_addr_bits
+		addr_bits =>flash_addr_bits,
+		req_enable => flash_req_enable
 	)
 	port map
 	(
@@ -533,6 +608,9 @@ flash_on : if enable_flash=1 generate
 
 		flash_req8_addr(12 downto 0) => (others=>'0'),
 
+		flash_req9_addr(12 downto 11) => "10",
+		flash_req9_addr(10 downto 0) => AMY_FLASH_ADDR(10 downto 0),
+
 		flash_req_request(0) => CPU_FLASH_REQUEST_REG,
 		flash_req_request(1) => CONFIG_FLASH_REQUEST,
 		flash_req_request(2) => ADPCM_STEP_REQUEST,
@@ -540,8 +618,9 @@ flash_on : if enable_flash=1 generate
 		flash_req_request(4) => SID_FLASH2_ROMREQUEST,
 		flash_req_request(5) => PSG_PROFILE_REQUEST,
 		flash_req_request(6) => POKEY_PROFILE_REQUEST,
-		flash_req_request(7) => open,
-		flash_req_complete(7 downto 0) => open,
+		flash_req_request(7) => '0',
+		flash_req_request(8) => AMY_FLASH_ROMREQUEST,
+		flash_req_complete(8 downto 0) => open,
 
 		flash_req_complete_slow(0) => CPU_FLASH_COMPLETE,
 		flash_req_complete_slow(1) => CONFIG_FLASH_COMPLETE,
@@ -551,6 +630,7 @@ flash_on : if enable_flash=1 generate
 		flash_req_complete_slow(5) => PSG_PROFILE_READY,
 		flash_req_complete_slow(6) => POKEY_PROFILE_READY,
 		flash_req_complete_slow(7) => open,
+		flash_req_complete_slow(8) => AMY_FLASH_ROMREADY,
 
 		flash_data_out_slow => flash_do_slow
 	);
@@ -638,18 +718,72 @@ bus_adapt : entity work.slave_timing_6502
 		bus_rw_n => W_N,
 
 		-- request for a memory bus cycle (read or write)
-		BUS_REQUEST => REQUEST,
-		ADDR_IN => ADDR_IN,
-		DATA_IN => WRITE_DATA,
-		RW_N => WRITE_N,
+		BUS_REQUEST => CPU_BUS_REQUEST,
+		ADDR_IN => CPU_ADDR_IN,
+		DATA_IN => CPU_WRITE_DATA,
+		RW_N => CPU_WRITE_N,
 
 		-- end of cycle
 		ENABLE_CYCLE => ENABLE_CYCLE,
 		ENABLE_DOUBLE_CYCLE => ENABLE_DOUBLE_CYCLE,
 
 		DATA_OUT => DO_MUX,
-		DRIVE_DATA_OUT => DRIVE_DO_MUX
+		DRIVE_DATA_OUT => DRIVE_DO_MUX,
+		BUS_ACK => CPU_AFTER_REG
 	);
+	
+-------------------------------------------------------
+-- Arbitrate the 6510 and the copper for the device bus (ADDR_IN, WRITE_DATA, WRITE_N, REQUEST).
+-- The 6510 always wins and owns the bus for its request cycle and the one after, where
+-- slave_timing_6502 takes its read data (BUS_ACK): by then a RAMDATA read's byte has come
+-- from the sample RAM. The copper gets any other cycle. A copper access is one cycle, acked at
+-- once: device read data (DO_MUX) is combinational from ADDR_IN, so it is valid with the ack.
+-- A copper write to AMY's command registers ($C0-$C3) waits while AMY's FIFO is full,
+-- so it is never dropped (the copper holds its request until the ack).
+-- The sample RAM takes no access while it finishes a write (SAMPLE_RAM_BUSY), and a copper write can
+-- start in the clock before a 6510 access. So a 6510 access to RAMDATA or RAMDATAINC ($86/$87)
+-- waits until it is done: 1 clock, or up to 8 for a page in the RAMs' ninth bits.
+-- A 6510 write to RAMDATAINC after a read of it waits 1 clock too, while the read's step of the
+-- address is undone (sample/top.vhdl).
+CPU_WAIT <= (SAMPLE_RAM_BUSY or (SAMPLE_READ_STEPPED and CPU_ADDR_IN(0) and not(CPU_WRITE_N))) and RESTRICT_CAPABILITY_REG(4)
+	when enable_sample=1 and CPU_ADDR_IN(7 downto 1)="1000011" else '0';
+SAMPLE_STEP_BACK <= (CPU_BUS_REQUEST or CPU_PENDING_REG) and SAMPLE_READ_STEPPED and not(CPU_WRITE_N) and RESTRICT_CAPABILITY_REG(4)
+	when enable_sample=1 and CPU_ADDR_IN(7 downto 0)="10000111" else '0';
+CPU_REQUEST <= (CPU_BUS_REQUEST or CPU_PENDING_REG) and not(CPU_WAIT);
+
+COPPER_CYCLE <= COPPER_REQUEST and not(CPU_REQUEST) and not(CPU_AFTER_REG) and
+	not(AMY_FULL and COPPER_WRITE_ENABLE and to_sl(COPPER_ADDR(7 downto 2) = "110000"));
+COPPER_ACK <= COPPER_CYCLE;
+
+REQUEST <= CPU_REQUEST or COPPER_CYCLE;
+ADDR_IN <= CPU_ADDR_IN when (CPU_REQUEST='1' or CPU_AFTER_REG='1') else COPPER_ADDR;
+WRITE_DATA <= CPU_WRITE_DATA when (CPU_REQUEST='1' or CPU_AFTER_REG='1') else COPPER_DO;
+WRITE_N <= CPU_WRITE_N when (CPU_REQUEST='1' or CPU_AFTER_REG='1') else not(COPPER_WRITE_ENABLE);
+
+process(clk,reset_n)
+begin
+	if (reset_n='0') then
+		CPU_AFTER_REG <= '0';
+		CPU_PENDING_REG <= '0';
+	elsif (clk'event and clk='1') then
+		CPU_AFTER_REG <= CPU_REQUEST;
+		CPU_PENDING_REG <= (CPU_BUS_REQUEST or CPU_PENDING_REG) and CPU_WAIT;
+	end if;
+end process;
+
+-- What the copper may reach: present in this build and not restricted. These must match the
+-- enable_region decode below. The copper keeps the PokeyMAX addresses, so the same copper
+-- programs run on both: POKEY at $00-$3F and SID at $40-$7F, which the 6510 sees the other way
+-- round. The decode below swaps them for a copper cycle.
+COPPER_AREA_EN(0) <= to_sl(pokeys>=2) and (RESTRICT_CAPABILITY_REG(0) or RESTRICT_CAPABILITY_REG(1)); -- POKEY 2  copper $10, 6510 $50
+COPPER_AREA_EN(1) <= to_sl(pokeys=4) and RESTRICT_CAPABILITY_REG(1);                              -- POKEY 3  copper $20, 6510 $60
+COPPER_AREA_EN(2) <= to_sl(pokeys=4) and RESTRICT_CAPABILITY_REG(1);                              -- POKEY 4  copper $30, 6510 $70
+COPPER_AREA_EN(3) <= '1';                                                                         -- SID 1    copper $40, 6510 $00
+COPPER_AREA_EN(4) <= RESTRICT_CAPABILITY_REG(2);                                                  -- SID 2    copper $60, 6510 $20
+COPPER_AREA_EN(5) <= to_sl(enable_sample=1 or enable_covox=1) and RESTRICT_CAPABILITY_REG(4);     -- COVOX/sample $80
+COPPER_AREA_EN(6) <= to_sl(enable_psg=1) and RESTRICT_CAPABILITY_REG(3);                          -- PSG 1    $A0
+COPPER_AREA_EN(7) <= to_sl(enable_psg=1) and RESTRICT_CAPABILITY_REG(3);                          -- PSG 2    $B0
+COPPER_AREA_EN(8) <= to_sl(enable_amy=1) and RESTRICT_CAPABILITY_REG(5);                          -- AMY      $C0
 	
 auto_stereo : if enable_auto_stereo=1 generate -- auto detect
 	a4 : ENTITY work.stereo_detect
@@ -770,6 +904,7 @@ end generate;
 		POKEY_CHANNEL3(I) <= (others=>'0');
 		POKEY_IRQ(I) <= '1';
 		POKEY_DO(I) <= (others=>'0');
+		ENABLE_SCANLINE(I) <= '0';
    end generate POKEY_OFF;		
 
    POKEY_ON: 
@@ -777,10 +912,12 @@ end generate;
 		pokeyx : entity work.pokey
 		GENERIC MAP
 		(
-			custom_keyboard_scan => 2
+			custom_keyboard_scan => 2,
+			SIO_RECEIVE => 0
 		)
 		PORT MAP(CLK => CLK,
 				 ENABLE_179 => MHZ179_ENABLE,
+				 ENABLE_SCANLINE => ENABLE_SCANLINE(I),
 				 WR_EN => POKEY_WRITE_ENABLE(I),
 				 RESET_N => RESET_N,
 				 ADDR => ADDR_IN(3 DOWNTO 0),
@@ -811,6 +948,45 @@ PORT MAP
 	MHZ179 => MHZ179_ENABLE,
 	MHZ358 => MHZ358_ENABLE
 );
+
+--------------------------------------------------------
+-- AMY
+--------------------------------------------------------
+amy_off : if enable_amy=0 generate 
+	AMY_AUDIO_SIGNED(0) <= to_signed(0,16);
+	AMY_AUDIO_SIGNED(1) <= to_signed(0,16);
+	AMY_DO(0) <= (others=>'0');
+	AMY_DO(1) <= (others=>'0');
+	AMY_FULL <= '0';
+end generate amy_off;
+
+amy_on : if enable_amy=1 generate 
+
+amy1 : entity work.amy1_top
+GENERIC MAP(
+	USE_TICK => false,
+	STEP_NUM => 3,
+	STEP_DEN => 7
+)
+PORT MAP(
+	CLK => CLK,
+	RESET_N => RESET_N,
+
+	WRITE_ENABLE => AMY_WRITE_ENABLE(0),
+	ADDR => ADDR_IN(3 downto 0),
+	DI => WRITE_DATA(7 downto 0),
+	DO => AMY_DO(0),
+	FIFO_FULL => AMY_FULL,
+
+	rom_addr => amy_flash_addr,
+	rom_data => flash_do_slow,
+       	rom_request => amy_flash_romrequest,
+	rom_ready => amy_flash_romready,
+
+	AUDIO_L => AMY_AUDIO_SIGNED(0),
+	AUDIO_R => AMY_AUDIO_SIGNED(1)
+);
+end generate amy_on;		
 
 --------------------------------------------------------
 -- SID
@@ -1045,6 +1221,15 @@ covox_off : if enable_covox=0 generate
 	ADPCM_STEP_REQUEST <= '0';
 end generate covox_off;
 
+-- no sample engine, no copper: keep the shared register-bus arbiter's copper input defined
+copper_bus_off : if enable_sample=0 generate
+	SAMPLE_READ_STEPPED <= '0';
+	COPPER_REQUEST <= '0';
+	COPPER_ADDR <= (others=>'0');
+	COPPER_WRITE_ENABLE <= '0';
+	COPPER_DO <= (others=>'0');
+end generate copper_bus_off;
+
 covox_on : if enable_covox=1 and enable_sample=0 generate 
 	SAMPLE_IRQ <= '0';
 	ADPCM_STEP_REQUEST <= '0';
@@ -1068,14 +1253,19 @@ end generate covox_on;
 sample_on : if enable_sample=1 generate 
 
 	sample1 : entity work.sample_top
+	GENERIC MAP(
+		enable_copper => enable_copper
+	)
 	PORT MAP(
 		CLK => CLK,
 		RESET_N => RESET_N,
 
 		ENABLE => MHZ358_ENABLE, 
+		ENABLE_SCANLINE => ENABLE_SCANLINE(0), 
 		REQUEST => REQUEST,
 	
 		WRITE_ENABLE => SAMPLE_WRITE_ENABLE,
+		READ_ENABLE => SAMPLE_READ_ENABLE,
 		ADDR => ADDR_IN(4 downto 0),
 		DI => WRITE_DATA(7 downto 0),
 		DO => SAMPLE_DO,
@@ -1087,7 +1277,20 @@ sample_on : if enable_sample=1 generate
 		
 		RAM_ADDR => SAMPLE_RAM_ADDRESS,
 		RAM_WRITE_ENABLE => SAMPLE_RAM_WRITE_ENABLE,
-		RAM_DATA => SAMPLE_RAM_DATA,
+		RAM_DATA => SAMPLE_RAM_READ_DATA,
+		RAM_BUSY => SAMPLE_RAM_BUSY,
+		RAM_WRITE_DATA => SAMPLE_RAM_WRITE_DATA,
+		RAM_READ_STEPPED => SAMPLE_READ_STEPPED,
+		RAM_STEP_BACK => SAMPLE_STEP_BACK,
+
+		COPPER_AREA_EN =>  COPPER_AREA_EN, -- chips present and not restricted
+		COPPER_VISIBLE => RESTRICT2_REG,   -- RESTRICT2 bit 0: the copper's registers
+		INTBUS_REQUEST => COPPER_REQUEST,              -- held until INTBUS_ACK
+		INTBUS_ACK => COPPER_ACK,
+		INTBUS_ADDR => COPPER_ADDR,
+		INTBUS_WRITE_ENABLE => COPPER_WRITE_ENABLE,
+		INTBUS_DI => DO_MUX,
+		INTBUS_WRITE_DATA => COPPER_DO,
 
 		ADPCM_STEP_ADDR => ADPCM_STEP_ADDR,
 		ADPCM_STEP_REQUEST => ADPCM_STEP_REQUEST,
@@ -1095,22 +1298,18 @@ sample_on : if enable_sample=1 generate
 		ADPCM_STEP_VALUE => FLASH_DO_SLOW(14 downto 0)
 	);
 
-packed_ram45 : if sample_ram_size=46080 generate 
-	sample_ram_inst : entity work.m9k_grouped
-	GENERIC MAP
-	(
-		 NUM_GROUPS        => 5,
-		 --EXTRA_RAM_BLOCKS => 3
-		 EXTRA_RAM_BLOCKS  => 0
-	)
+-- 42K in 41 M9Ks
+packed_ram42 : if sample_ram_size=43008 generate 
+	sample_ram_inst : entity work.sample_ram_42k
 	PORT MAP
 	(
 	        clock => clk,
 		reset_n => reset_n,
-		data => write_data,
+		data => sample_ram_write_data,
 		address => sample_ram_address,
 		we => sample_ram_write_enable,
-		q => sample_ram_data
+		q => sample_ram_read_data,
+		busy => sample_ram_busy
 	);
 end generate;
 
@@ -1124,14 +1323,15 @@ packed_ram64 : if sample_ram_size=65536 generate
 	(
 	        clock => clk,
 		reset_n => reset_n,
-		data => write_data,
+		data => sample_ram_write_data,
 		address => sample_ram_address,
 		we => sample_ram_write_enable,
-		q => sample_ram_data
+		q => sample_ram_read_data,
+		busy => sample_ram_busy
 	);
 end generate;
 
-normal_ram : if not(sample_ram_size=65536 or sample_ram_size=46080) generate 
+normal_ram : if not(sample_ram_size=65536 or sample_ram_size=43008) generate 
 	sample_ram_inst : entity work.generic_ram_infer
 	GENERIC MAP
 	(
@@ -1143,11 +1343,12 @@ normal_ram : if not(sample_ram_size=65536 or sample_ram_size=46080) generate
 	(
 	        clock => clk,
 		reset_n => reset_n,
-		data => write_data,
+		data => sample_ram_write_data,
 		address => sample_ram_address,
 		we => sample_ram_write_enable,
-		q => sample_ram_data
+		q => sample_ram_read_data
 	);
+	sample_ram_busy <= '0';
 end generate;
 
 end generate sample_on;
@@ -1165,9 +1366,11 @@ end generate sample_on;
 -- d280 - covox/sample
 -- d2a0 - ym1 (mapped as 0-f, rather than convoluted 0/1)
 -- d2b0 - ym2
+-- d2c0 - amy
+-- d2e0 - config, second page: capability2 at d2e0, restrict2 at d2e1
 -- d2f0 - config (write 0x3f to d2fc to map it in d2f0)
 
-process(CONFIG_ENABLE_REG,ADDR_IN,addr_decoded4,FANCY_ENABLE)
+process(CONFIG_ENABLE_REG,ADDR_IN,addr_decoded4,FANCY_ENABLE,COPPER_CYCLE)
 	variable addr_bits : std_logic_vector(3 downto 0);
 begin
 	-- choose which bank
@@ -1185,20 +1388,34 @@ begin
 		end if;
 	end if;
 
+	if (addr_bits=x"e" and config_enable_reg='1') then
+		addr_bits := x"f"; -- second page
+	end if;
+
+	-- The copper always sees the full map: no mono folding, never the config. It uses the
+	-- PokeyMAX addresses, where POKEY and SID are the other way round.
+	if (COPPER_CYCLE='1') then
+		addr_bits := ADDR_IN(7 downto 4);
+		addr_bits(2) := ADDR_IN(6) xor not(ADDR_IN(7));
+	end if;
 	
 	DEVICE_ADDR <= addr_bits;
 end process;			
 
+CONFIG_PAGE2 <= '1' when ADDR_IN(7 downto 4)=x"e" else '0';
+
 process(
 	DEVICE_ADDR,
 	POKEY_DO,
+	AMY_DO,
 	SID_DO,SID_DRIVE_DO,
 	PSG_DO,
 	SAMPLE_DO,
 	CONFIG_DO,
 	write_n,
 	request,
-	RESTRICT_CAPABILITY_REG, readreq_s, writereq_s
+	RESTRICT_CAPABILITY_REG, readreq_s, writereq_s,
+	COPPER_CYCLE
 	)
 	variable writereq : std_logic;
 	variable readreq : std_logic;
@@ -1208,10 +1425,12 @@ begin
 	readreq := write_n and request;
 	
 	POKEY_WRITE_ENABLE <= (others=>'0');
+	AMY_WRITE_ENABLE <= (others=>'0');
 	SID_WRITE_ENABLE <= (others=>'0');
 	SID_READ_ENABLE <= (others=>'0');
 	PSG_WRITE_ENABLE <= (others=>'0');
 	SAMPLE_WRITE_ENABLE <= '0';
+	SAMPLE_READ_ENABLE <= '0';
 	CONFIG_WRITE_ENABLE <= '0';
 	enable_region :='0';
 	
@@ -1219,6 +1438,10 @@ begin
 	DRIVE_DO_MUX <= '1';
 	
 	case DEVICE_ADDR is
+		when "0100" =>
+			enable_region := '1';
+			DO_MUX <= POKEY_DO(0);
+			POKEY_WRITE_ENABLE(0) <= writereq_s;
 		when "0101" =>
 			enable_region := RESTRICT_CAPABILITY_REG(0) or RESTRICT_CAPABILITY_REG(1);
 			DO_MUX <= POKEY_DO(1);
@@ -1241,6 +1464,7 @@ begin
 			enable_region := RESTRICT_CAPABILITY_REG(4);
 			DO_MUX <= SAMPLE_DO;								
 			SAMPLE_WRITE_ENABLE <= writereq_s;			
+			SAMPLE_READ_ENABLE <= readreq_s and not(COPPER_CYCLE);
 		when "1010" =>
 			enable_region := RESTRICT_CAPABILITY_REG(3);
 			DO_MUX <= PSG_DO(0);
@@ -1249,6 +1473,10 @@ begin
 			enable_region := RESTRICT_CAPABILITY_REG(3);
 			DO_MUX <= PSG_DO(1);			
 			PSG_WRITE_ENABLE(1) <= writereq_s;
+		when "1100" =>
+			enable_region := RESTRICT_CAPABILITY_REG(5) and to_sl(enable_amy=1); -- without amy: a mirror of SID 1
+			DO_MUX <= AMY_DO(0);			
+			AMY_WRITE_ENABLE(0) <= writereq_s;
 		when "1111" =>
 			enable_region := '1';
 			DO_MUX <= CONFIG_DO;
@@ -1262,8 +1490,12 @@ begin
 	if enable_region='0' then
 		DO_MUX <= SID_DO(0);
 		DRIVE_DO_MUX <= SID_DRIVE_DO(0);
-		SID_WRITE_ENABLE(0) <= writereq;
-		SID_READ_ENABLE(0) <= readreq;
+		-- a restricted area falls back to SID 1 for the 6510; the copper's accesses are
+		-- dropped instead (COPPER_AREA_EN normally stops them before they get here)
+		if (COPPER_CYCLE='0' or DEVICE_ADDR(3 downto 1)="000") then
+			SID_WRITE_ENABLE(0) <= writereq;
+			SID_READ_ENABLE(0) <= readreq;
+		end if;
 	end if;
 end process;
 
@@ -1303,6 +1535,7 @@ begin
 		SID_EXT2_REG <= "10"; -- 00=GND,01=digifix,10=ADC
 		RESTRICT_CAPABILITY_REG <= (others=>'1');
 		CHANNEL_EN_REG <= (others=>'1');
+		RESTRICT2_REG <= '1';
 	elsif (clk'event and clk='1') then
 		DETECT_RIGHT_REG <= DETECT_RIGHT_NEXT;
 		IRQ_EN_REG <= IRQ_EN_NEXT;
@@ -1326,6 +1559,7 @@ begin
 		SID_EXT2_REG <= SID_EXT2_NEXT;
 		RESTRICT_CAPABILITY_REG <= RESTRICT_CAPABILITY_NEXT;
 		CHANNEL_EN_REG <= CHANNEL_EN_NEXT;
+		RESTRICT2_REG <= RESTRICT2_NEXT;
 	end if;
 end process;
 
@@ -1355,7 +1589,8 @@ process(CONFIG_WRITE_ENABLE, WRITE_DATA, addr_decoded4,
 	RESTRICT_CAPABILITY_REG,
 	CHANNEL_EN_REG,
 	PAL_REG,
-	SID_EXT1_REG,SID_EXT2_REG
+	SID_EXT1_REG,SID_EXT2_REG,
+	CONFIG_PAGE2, RESTRICT2_REG
 )
 begin
 	SATURATE_NEXT <= SATURATE_REG;
@@ -1393,6 +1628,7 @@ begin
 
 	RESTRICT_CAPABILITY_NEXT <= RESTRICT_CAPABILITY_REG;
 	CHANNEL_EN_NEXT <= CHANNEL_EN_REG;
+	RESTRICT2_NEXT <= RESTRICT2_REG;
 
 	PAL_NEXT <= PAL_REG;
 
@@ -1425,14 +1661,18 @@ begin
 				-- 2-3 reserved
 				SID_FILTER2_NEXT <= flash_do_slow(4 downto 4);
 				-- 6-7 reserved
-				RESTRICT_CAPABILITY_NEXT <= flash_do_slow(12 downto 8);
-				-- 13-15 reserved
+				RESTRICT_CAPABILITY_NEXT <= flash_do_slow(13 downto 8);
+				-- 14-15 reserved
 				SID_EXT1_NEXT <= flash_do_slow(17 downto 16);
 				SID_EXT2_NEXT <= flash_do_slow(19 downto 18);
 				SID_AUTO_NEXT <= flash_do_slow(20);
 				CHANNEL_EN_NEXT <= flash_do_slow(28 downto 24);
 			when others =>
 		end case;
+	elsif (CONFIG_WRITE_ENABLE='1' and CONFIG_PAGE2='1') then
+		if (addr_decoded4(1)='1') then
+			RESTRICT2_NEXT <= WRITE_DATA(0);
+		end if;
 	elsif (CONFIG_WRITE_ENABLE='1') then
 		if (addr_decoded4(0)='1') then
 			SATURATE_NEXT <= WRITE_DATA(0);
@@ -1469,7 +1709,7 @@ begin
 		end if;
 
 		if (addr_decoded4(7)='1') then
-			RESTRICT_CAPABILITY_NEXT(4 downto 0) <= WRITE_DATA(4 downto 0);
+			RESTRICT_CAPABILITY_NEXT(5 downto 0) <= WRITE_DATA(5 downto 0);
 		end if;
 
 		if (addr_decoded4(8)='1') then
@@ -1533,9 +1773,11 @@ CPU_FLASH_REQUEST_REG, CPU_FLASH_WRITE_N_REG,
 RESTRICT_CAPABILITY_REG,
 CHANNEL_EN_REG,
 PAL_REG,
-SID_EXT1_REG,SID_EXT2_REG,SID_AUTO_REG
+SID_EXT1_REG,SID_EXT2_REG,SID_AUTO_REG,
+CONFIG_PAGE2, RESTRICT2_REG
 )
 	variable ACTUAL_CAPABILITY : std_logic_vector(7 downto 0);
+	variable CAPABILITY2 : std_logic_vector(7 downto 0);
 begin
 	CONFIG_DO <= (others=>'1');
 	
@@ -1583,7 +1825,7 @@ begin
 	end if;					
 	
 	if (addr_decoded4(1)='1') then
-		CONFIG_DO <= ACTUAL_CAPABILITY and "11"&RESTRICT_CAPABILITY_REG(4)&RESTRICT_CAPABILITY_REG;
+		CONFIG_DO <= ACTUAL_CAPABILITY and "11"&RESTRICT_CAPABILITY_REG(4)&RESTRICT_CAPABILITY_REG(4 downto 0);
 	end if;
 	
 	if (addr_decoded4(2)='1') then
@@ -1641,7 +1883,8 @@ begin
 	end if;
 
 	if (addr_decoded4(7)='1') then
-		CONFIG_DO(4 downto 0) <= RESTRICT_CAPABILITY_REG(4 downto 0);
+		CONFIG_DO(5 downto 0) <= RESTRICT_CAPABILITY_REG(5 downto 0);
+		CONFIG_DO(7) <= to_sl(a5_bit=0 or a6_bit=0 or a7_bit=0);   -- 0: CAPABILITY2 is at $E0 (1: older cores, and boards without A5-A7)
 	end if;
 
 	if (addr_decoded4(8)='1') then
@@ -1688,6 +1931,20 @@ begin
 		end if;
 	end if;
 	
+	-- $E0-$EF
+	if (CONFIG_PAGE2='1') then
+		CAPABILITY2 := (others=>'0');
+		CAPABILITY2(0) := to_sl(enable_amy=1) and RESTRICT_CAPABILITY_REG(5);
+		CAPABILITY2(1) := to_sl(enable_copper=1 and enable_sample=1) and RESTRICT_CAPABILITY_REG(4) and RESTRICT2_REG;
+		CAPABILITY2(2) := to_sl(enable_sample=1 and sample_ram_size=65536);
+		CONFIG_DO <= (others=>'1');
+		if (addr_decoded4(0)='1') then
+			CONFIG_DO <= CAPABILITY2;           -- bit 0 AMY, bit 1 copper, bit 2 64 KiB sample RAM
+		end if;
+		if (addr_decoded4(1)='1') then
+			CONFIG_DO <= "0000000" & RESTRICT2_REG;
+		end if;
+	end if;
 end process;
 
 end generate;
@@ -1695,6 +1952,10 @@ end generate;
 -------------------------------------------------------
 -- AUDIO mixing
 mixer1 : entity work.mixer
+GENERIC MAP
+(
+	ch_enable => mixer_ch_enable
+)
 PORT MAP
 (
 	CLK => CLK,
@@ -1718,6 +1979,8 @@ PORT MAP
 	R_CH3 => SID_AUDIO_SIGNED(1),	
 	L_CH4 => unsigned_to_signed(PSG_AUDIO_UNSIGNED(0)),
 	R_CH4 => unsigned_to_signed(PSG_AUDIO_UNSIGNED(1)),		
+	L_CH5 => AMY_AUDIO_SIGNED(0),
+	R_CH5 => AMY_AUDIO_SIGNED(1),		
 	B_CH0 => (others=>'0'),
 	B_CH1 => (others=>'0'),
 
