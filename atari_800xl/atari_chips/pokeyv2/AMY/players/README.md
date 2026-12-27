@@ -9,7 +9,7 @@ Ready to run in `bin/`:
 | `amybox.xex` | AMY Music Box: the songs of the 1983 AMY demo disks |
 | `amyconv.xex`, `amyconv2.xex`, `amyconv3.xex`, `amyconv4.xex` | Atari classics and a MOD, converted |
 
-**They need a core with copper spec v0.11.** Cores without a copper are detected. A test core with an
+**They need a core with copper spec v0.14.** Cores without a copper are detected. A test core with an
 older copper isn't: the program loads, but every note stops its copper thread at the first unknown
 instruction, so nothing plays.
 

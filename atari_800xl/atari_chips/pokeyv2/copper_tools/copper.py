@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""copper.py - behavioural model of the PokeyMAX copper (copper_spec.md v0.13); copasm.py is
+"""copper.py - behavioural model of the PokeyMAX copper (copper_spec.md v0.14); copasm.py is
 the assembler. The model follows copper.vhd's scheduling (round robin, 16-instruction
 slices, tail calls, starts served between instructions), so the two give the same register
 writes in the same order.

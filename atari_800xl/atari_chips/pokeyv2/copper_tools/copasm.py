@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""copasm.py - an assembler for the PokeyMAX copper (sample/copper_spec.md v0.13). See copasm.md.
+"""copasm.py - an assembler for the PokeyMAX copper (sample/copper_spec.md v0.14). See copasm.md.
 
   python3 copasm.py prog.cop -o prog.bin [-l prog.lst] [-s prog.inc] [-I DIR] [-D NAME=VALUE]
 
