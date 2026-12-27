@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""copper.py - behavioural model of the PokeyMAX copper (copper_spec.md v0.12); copasm.py is
+"""copper.py - behavioural model of the PokeyMAX copper (copper_spec.md v0.13); copasm.py is
 the assembler. The model follows copper.vhd's scheduling (round robin, 16-instruction
 slices, tail calls, starts served between instructions), so the two give the same register
 writes in the same order.
@@ -27,6 +27,8 @@ copper++ (per thread: ACC, carry C, R0-R15 in the context area; Z means ACC = 0)
   D9 lo hi n JZ addr,Rn  ACC = Rn; jump if it is 0     DA JNZ addr,Rn
   CE n      INC Rn       Rn += 1 (ACC and C stay)
   CF n      RSUB Rn      ACC = Rn - ACC, C = borrow (Rn was < ACC)
+  C3 n      SPLIT Rn     Rn = ACC >> 4, ACC = ACC & 15 (C stays)
+  C9 n      MUL Rn       Rn, ACC = the high and low byte of ACC * Rn (unsigned; C stays)
   FE        LDA TICK      ACC = the tick counter, 8 bits
   CC io     STORE io      RAM[R15:R14] = I/O address base+io (0 if the copper may not read it), then
                           R15:R14 += 1; a pointer in $0000-$01FF stops the thread: error
@@ -53,7 +55,7 @@ def nops(op):
     if op >> 6 == 0: return 1
     if op >> 6 == 1: return 0
     if op >> 6 == 2: return 2
-    if op in (0xC0, 0xC4, 0xCC, 0xCE, 0xCF): return 1
+    if op in (0xC0, 0xC3, 0xC4, 0xC9, 0xCC, 0xCE, 0xCF): return 1
     if op == 0xC5: return 3
     if op in (0xC6, 0xC7, 0xCA, 0xCB): return 2
     if op >> 3 == 0b11100: return 2
@@ -182,7 +184,7 @@ class Model:
         ipc = th.pc
         op = self.fetch(th)
         o = [self.fetch(th) for _ in range(nops(op))]
-        if 0xF0 <= op <= 0xFE or 0xD8 <= op <= 0xDA or op in (0xC1, 0xC2, 0xCC, 0xCD, 0xCE, 0xCF): self.ppops += 1
+        if 0xF0 <= op <= 0xFE or 0xD8 <= op <= 0xDA or op in (0xC1, 0xC2, 0xC3, 0xC9, 0xCC, 0xCD, 0xCE, 0xCF): self.ppops += 1
         top = op >> 6
         if top == 0:                                    # MOVE
             self.write((th.base + (op & 63)) & 255, o[0]); self.count(th)
@@ -254,6 +256,11 @@ class Model:
             v = th.r[o[0] & 15]; self.ramacc += 1
             th.c = v < th.acc; th.acc = (v - th.acc) & 255
             self.count(th)
+        elif op == 0xC3:                                # SPLIT
+            th.r[o[0] & 15] = th.acc >> 4; th.acc &= 15; self.ramacc += 1; self.count(th)
+        elif op == 0xC9:                                # MUL
+            k = o[0] & 15; v = th.acc * th.r[k]
+            th.r[k] = v >> 8; th.acc = v & 255; self.ramacc += 2; self.count(th)
         elif op == 0xCE:                                # INC
             k = o[0] & 15; th.r[k] = (th.r[k] + 1) & 255; self.ramacc += 2; self.count(th)
         elif op in (0xD8, 0xD9, 0xDA):                  # LDT, JZ, JNZ with Rn
