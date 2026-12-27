@@ -15,7 +15,8 @@ ENTITY pokey IS
 GENERIC
 (
 	CUSTOM_KEYBOARD_SCAN : integer := 0; -- 0:drive from hsync-like, 1:otherwise custom increment signal, 2:remove!
-	SIO_FIFO_DEPTH_LOG2 : natural := 0    -- SIO receive FIFO: 2**n bytes (10 = one M9K), 0 = none
+	SIO_FIFO_DEPTH_LOG2 : natural := 0;   -- SIO receive FIFO: 2**n bytes (10 = one M9K), 0 = none
+	SIO_RECEIVE : integer := 1            -- 0: nothing drives SIO_IN1 and SIO_CLOCKIN_IN, so no receive logic
 );
 PORT 
 ( 
@@ -1246,9 +1247,9 @@ BEGIN
 	sio_clk1_synchronizer : synchronizer
 		port map (clk=>clk, raw=>sio_clockin_in, sync=>sio_clockin_in1_reg);	
 
-	sio_in_next <= sio_in2_reg;
+	sio_in_next <= sio_in2_reg when SIO_RECEIVE=1 else '1';
 		
-	waiting_for_start_bit <= '1' when serin_bitcount_reg = X"9" else '0';
+	waiting_for_start_bit <= '1' when serin_bitcount_reg = X"9" or SIO_RECEIVE=0 else '0';
 	serin_byte_done <= serial_ip_ready_interrupt;
 	process(serin_enable_delayed,serin_clock_last_reg,serin_clock_reg, sio_in_reg, serin_reg,serin_shift_reg, serin_bitcount_reg, serial_ip_overrun_reg, serial_ip_framing_reg, skrest_write, irqst_reg, skctl_reg, waiting_for_start_bit, serial_clock_reset, initmode, fifo_active, fifo_full, fifo_pop, fifo_head)
 	begin
@@ -1343,6 +1344,19 @@ BEGIN
 			serial_ip_overrun_next <= serial_ip_overrun_reg and not(skrest_write);
 			serial_ip_framing_next <= serial_ip_framing_reg and not(skrest_write);
 		end if;
+
+		-- With the input always 1 it waits for a start bit forever: the resync
+		-- (async_serial_reset) is all that's left
+		if (SIO_RECEIVE=0) then
+			serin_clock_next <= '0';
+			serin_clock_last_next <= '0';
+			serin_bitcount_next <= (others=>'0');
+			serin_shift_next <= (others=>'0');
+			serin_next <= (others=>'0');
+			serial_ip_ready_interrupt <= '0';
+			serial_ip_overrun_next <= '0';
+			serial_ip_framing_next <= '0';
+		end if;
 	end process;
 	
 	-- serial clocks
@@ -1353,6 +1367,9 @@ BEGIN
 		clock_sync_next <= clock_sync_reg;
 
 		clk_edge := (not(clock_sync_reg) and clock_reg) or (clock_sync_reg and not(clock_reg));
+		if (SIO_RECEIVE=0) then
+			clk_edge := '0';
+		end if;
 
 		if (enable_179='1') then
 			clock_next <= sio_clockin_in1_reg;
