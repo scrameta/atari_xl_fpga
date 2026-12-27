@@ -10,7 +10,7 @@ def test_example():
     p = assemble(os.path.join(ENGINE, 'src', 'amycop.cop'), include=[os.path.join(ENGINE, 'example')])
     assert p.org == 0xE000 and p.org + len(p.code) == p.symbols['finished'] + 1
     e = p.symbols['e_on'] - p.org + 5 * 2                                 # instrument 2's note on
-    assert p.code[e:e + 5] == bytes([0xF2, 2 * p.symbols['HPV'], 0xC6, p.symbols['revc::on'] & 255, p.symbols['revc::on'] >> 8])
+    assert p.code[e:e + 5] == bytes([0xC0, 2 * p.symbols['HPV'], 0xF0, p.symbols['revc::on'] & 255, p.symbols['revc::on'] >> 8])
 
 
 if __name__ == '__main__':
