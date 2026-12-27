@@ -1,4 +1,4 @@
--- GHDL testbench for the copper's arithmetic: ADD, SUB (#x and Rn), RSUB, INC, DJNZ, SPLIT, MUL, and
+-- GHDL testbench for the copper's arithmetic: ADD, SUB, RSUB (#x and Rn), INC, DJNZ, SPLIT, MUL, and
 -- LDT, JZ and JNZ with a register (copper_spec.md section 3.2). One program runs with many operands; its
 -- register writes give each result and carry, and are checked against the values worked out here. The RAM
 -- answers after 0 to 3 extra clocks.
@@ -72,8 +72,10 @@ begin
     variable exp    : log_t;
     variable nexp   : natural := 0;
     variable v, a, b, c, seed : natural := 0;
-    type ops_t is array (0 to 4) of natural;           -- ADD #, ADD, SUB #, SUB, RSUB
-    constant OPS : ops_t := (16#F4#, 16#F5#, 16#F6#, 16#F7#, 16#CF#);
+    type ops_t is array (0 to 5) of natural;           -- ADD #, ADD, SUB #, SUB, RSUB #, RSUB
+    constant OPS : ops_t := (16#C2#, 16#C3#, 16#C4#, 16#C5#, 16#C6#, 16#C7#);
+    type rsv_t is array (0 to 6) of natural;           -- the reserved opcodes, then LDT, JZ, JNZ with Rn, which aren't
+    constant RSV : rsv_t := (16#F7#, 16#FC#, 16#FD#, 16#FF#, 16#FE#, 16#FA#, 16#FB#);
     type edge_t is array (0 to 7) of natural;
     constant EDGE : edge_t := (0, 1, 2, 127, 128, 129, 254, 255);
     variable imm : ops_t;                              -- where the #x operands are
@@ -135,6 +137,7 @@ begin
     begin
       mem(imm(0)) := std_logic_vector(to_unsigned(b, 8));
       mem(imm(2)) := std_logic_vector(to_unsigned(b, 8));
+      mem(imm(4)) := std_logic_vector(to_unsigned(b, 8));
       run(16#1000#);
       for i in OPS'range loop
         case i is
@@ -151,13 +154,13 @@ begin
     -- $1000: for each op: C = R2; LDA R0; op R1 (or #b); MOVA i; MOVE $E,i if C = 1, else MOVE $F,i
     pc := 16#1000#;
     for i in OPS'range loop
-      e(16#F2#, 0); e(16#F7#, 2);                      -- LDA #0; SUB R2: C = 1 if R2 is 1
-      e(16#F3#, 0); e(OPS(i)); imm(i) := pc; e(1);
-      e(16#F0#, i);
-      e_addr(16#FB#, pc + 8);                          -- JC
-      e(16#0F#, i); e_addr(16#C6#, pc + 5); e(16#0E#, i);
+      e(16#C0#, 0); e(16#C5#, 2);                      -- LDA #0; SUB R2: C = 1 if R2 is 1
+      e(16#C1#, 0); e(OPS(i)); imm(i) := pc; e(1);
+      e(16#C8#, i);
+      e_addr(16#F4#, pc + 8);                          -- JC
+      e(16#0F#, i); e_addr(16#F0#, pc + 5); e(16#0E#, i);
     end loop;
-    e(16#FF#);
+    e(16#D3#);
 
     clks(10); reset_n <= '1'; clks(10);
     host(29, 16#A0#); host(21, 1);
@@ -179,11 +182,11 @@ begin
     -- LDA #0; SUB R2; LDA R1; INC R0; MOVA 0; JC +5; MOVE 1,0; JUMP +2; MOVE 1,1; LDA R0; MOVA 2;
     -- INC R0; DJNZ +2,R0; MOVE 3,$33; LDA R0; MOVA 4; STOP
     pc := 16#1200#;
-    e(16#F2#, 0); e(16#F7#, 2); e(16#F3#, 1); e(16#CE#, 0); e(16#F0#, 0);
-    e_addr(16#FB#, pc + 8); e(1, 0); e_addr(16#C6#, pc + 5); e(1, 1);
-    e(16#F3#, 0); e(16#F0#, 2);
-    e(16#CE#, 0); e_addr(16#FD#, pc + 6); e(0); e(3, 16#33#);
-    e(16#F3#, 0); e(16#F0#, 4); e(16#FF#);
+    e(16#C0#, 0); e(16#C5#, 2); e(16#C1#, 1); e(16#CB#, 0); e(16#C8#, 0);
+    e_addr(16#F4#, pc + 8); e(1, 0); e_addr(16#F0#, pc + 5); e(1, 1);
+    e(16#C1#, 0); e(16#C8#, 2);
+    e(16#CB#, 0); e_addr(16#F8#, pc + 6); e(0); e(3, 16#33#);
+    e(16#C1#, 0); e(16#C8#, 4); e(16#D3#);
     for i in 0 to 255 loop
       a := i; b := 255 - i; c := i mod 2;
       run(16#1200#);
@@ -197,14 +200,14 @@ begin
     -- $1300: LDA #0; SUB R2; LDT $30F0,R0; MOVA 0; LDT $FFC0,R0; MOVA 1; JZ z,R1; MOVA 2; JNZ n,R1; MOVE 3,1; n: MOVA 4;
     --        JC +2; MOVE 5,5; STOP      z: MOVA 6; JNZ $1300,R1; MOVA 7; STOP
     pc := 16#1300#;
-    e(16#F2#, 0); e(16#F7#, 2);
-    e_addr(16#D8#, 16#30F0#); e(0); e(16#F0#, 0);
-    e_addr(16#D8#, 16#FFC0#); e(0); e(16#F0#, 1);
-    e_addr(16#D9#, 16#1340#); e(1); e(16#F0#, 2);
-    e_addr(16#DA#, pc + 6); e(1); e(3, 1); e(16#F0#, 4);
-    e_addr(16#FB#, pc + 5); e(5, 5); e(16#FF#);
+    e(16#C0#, 0); e(16#C5#, 2);
+    e_addr(16#FE#, 16#30F0#); e(0); e(16#C8#, 0);
+    e_addr(16#FE#, 16#FFC0#); e(0); e(16#C8#, 1);
+    e_addr(16#FA#, 16#1340#); e(1); e(16#C8#, 2);
+    e_addr(16#FB#, pc + 6); e(1); e(3, 1); e(16#C8#, 4);
+    e_addr(16#F4#, pc + 5); e(5, 5); e(16#D3#);
     pc := 16#1340#;
-    e(16#F0#, 6); e_addr(16#DA#, 16#1300#); e(1); e(16#F0#, 7); e(16#FF#);
+    e(16#C8#, 6); e_addr(16#FB#, 16#1300#); e(1); e(16#C8#, 7); e(16#D3#);
     for i in 0 to 255 loop mem(16#30F0# + i) := std_logic_vector(to_unsigned((i * 7 + 3) mod 256, 8)); end loop;
     for i in 0 to 63 loop mem(16#FFC0# + i) := std_logic_vector(to_unsigned(i * 3, 8)); end loop;
     for i in 0 to 255 loop
@@ -220,30 +223,27 @@ begin
 
     report "4. each counts as one instruction inside a REF";
     -- REF $1480,6; MOVA 0; STOP       $1480: LDA #5; INC R0; RSUB R0; ADD R1; LDT $3000,R1; JZ +2,R1; then, not run, MOVE 1,1; MOVE 2,2
-    pc := 16#1400#; e_addr(16#80# + 5, 16#1480#); e(16#F0#, 0); e(16#FF#);
-    pc := 16#1480#; e(16#F2#, 5); e(16#CE#, 0); e(16#CF#, 0); e(16#F5#, 1); e_addr(16#D8#, 16#3000#); e(1);
-    e_addr(16#D9#, pc + 6); e(1); e(1, 1); e(2, 2);
+    pc := 16#1400#; e_addr(16#80# + 5, 16#1480#); e(16#C8#, 0); e(16#D3#);
+    pc := 16#1480#; e(16#C0#, 5); e(16#CB#, 0); e(16#C7#, 0); e(16#C3#, 1); e_addr(16#FE#, 16#3000#); e(1);
+    e_addr(16#FA#, pc + 6); e(1); e(1, 1); e(2, 2);
     a := 9; b := 3; c := 0; run(16#1400#); want(0, 3); compare("4");
 
     report "5. the opcodes still reserved stop the thread with an error";
-    for i in 16#D8# to 16#E0# loop
-      case i is
-        when 16#E0# => v := 16#D8#;                    -- the last: not an error
-        when others => v := i;
-      end case;
+    for i in RSV'range loop
+      v := RSV(i);
       pc := 16#1500#; e(v); e(4, 16#15#); e(0); e(0, 1);  -- LDT, JZ, JNZ $1504,R0; MOVE 0,1; STOP
-      e(16#FF#);
+      e(16#D3#);
       run(16#1500#);
       cpu_addr <= std_logic_vector(to_unsigned(25, 5)); clks(2);
-      if v >= 16#D8# and v <= 16#DA# then check(cpu_do = x"00" and nlog >= 1, "5: opcode " & integer'image(v) & " gave an error");
+      if i >= 4 then check(cpu_do = x"00" and nlog >= 1, "5: opcode " & integer'image(v) & " gave an error");
       else check(cpu_do = x"02" and nlog = 0, "5: opcode " & integer'image(v) & " didn't stop the thread"); end if;
     end loop;
 
     report "6. SPLIT: the high nibble in Rn, the low one in ACC; C and the other registers stay";
     -- LDA #0; SUB R2; LDA R0; SPLIT R1; MOVA 0; LDA R1; MOVA 1; LDA R0; MOVA 2; JC +2; MOVE 3,3; STOP
     pc := 16#1600#;
-    e(16#F2#, 0); e(16#F7#, 2); e(16#F3#, 0); e(16#C3#, 1); e(16#F0#, 0); e(16#F3#, 1); e(16#F0#, 1);
-    e(16#F3#, 0); e(16#F0#, 2); e_addr(16#FB#, pc + 5); e(3, 3); e(16#FF#);
+    e(16#C0#, 0); e(16#C5#, 2); e(16#C1#, 0); e(16#CD#, 1); e(16#C8#, 0); e(16#C1#, 1); e(16#C8#, 1);
+    e(16#C1#, 0); e(16#C8#, 2); e_addr(16#F4#, pc + 5); e(3, 3); e(16#D3#);
     for i in 0 to 511 loop
       a := i mod 256; b := 16#AA#; c := i / 256;
       run(16#1600#);
@@ -254,8 +254,8 @@ begin
     report "7. MUL: the high byte in Rn, the low one in ACC; C and the other registers stay";
     -- LDA #0; SUB R2; LDA R0; MUL R1; MOVA 0; LDA R1; MOVA 1; LDA R0; MOVA 2; JC +2; MOVE 3,3; STOP
     pc := 16#1700#;
-    e(16#F2#, 0); e(16#F7#, 2); e(16#F3#, 0); e(16#C9#, 1); e(16#F0#, 0); e(16#F3#, 1); e(16#F0#, 1);
-    e(16#F3#, 0); e(16#F0#, 2); e_addr(16#FB#, pc + 5); e(3, 3); e(16#FF#);
+    e(16#C0#, 0); e(16#C5#, 2); e(16#C1#, 0); e(16#CF#, 1); e(16#C8#, 0); e(16#C1#, 1); e(16#C8#, 1);
+    e(16#C1#, 0); e(16#C8#, 2); e_addr(16#F4#, pc + 5); e(3, 3); e(16#D3#);
     for i in 0 to 2063 loop
       if i < 64 then a := EDGE(i / 8); b := EDGE(i mod 8); c := i mod 2;
       else seed := (seed * 1229 + 7) mod 131071; a := seed mod 256; b := seed / 256 mod 256; c := seed / 65536; end if;

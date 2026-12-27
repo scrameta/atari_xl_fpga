@@ -109,8 +109,8 @@ begin
     end procedure;
   begin
     for s in 0 to 7 loop
-      mem(16#1700# + 2 * s) := std_logic_vector(to_unsigned(16#D0# + s, 8));
-      mem(16#1701# + 2 * s) := x"FF";
+      mem(16#1700# + 2 * s) := std_logic_vector(to_unsigned(16#D8# + s, 8));
+      mem(16#1701# + 2 * s) := x"D3";
     end loop;
     tick(10); reset_n <= '1'; tick(10);
     host(CCTRL, 3); tick(400); host(CCTRL, 1);
