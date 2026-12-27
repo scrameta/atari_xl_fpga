@@ -14,7 +14,7 @@ Changes from v0.5, after Simius' answers:
 
 Changes from v0.4 (from the implementation on `feature/fifo-impl`):
 
-- **Implemented** in `pokey/pokey.vhdl` (generic `SIO_FIFO_DEPTH_LOG2`) and wired in `pokeymax.vhd` (generic `enable_sio_fifo`, on in the `full_quad` copper build in `build.sh`). The settings list (section 9) is not implemented yet.
+- **Implemented** in `pokey/pokey.vhdl` (generic `SIO_FIFO_DEPTH_LOG2`) and wired in `pokeymax_core.vhdl` (generic `enable_sio_fifo`, on in the `full_quad` copper build in `build.sh`). The settings list (section 9) is not implemented yet.
 - **Writing `SIOBORDER` sets the current border as well as the default**, like `%11aaaaaa`, so a value written at power-up takes effect at once (section 2.4).
 - **The idle timeout** runs from a free-running copy of the fine divisor in FAST RX. The receive clock can't be used, because it stops while the line waits for a start bit. Outside FAST RX it uses the 15 kHz clock: 32 ticks, about 2 ms (section 3.3).
 - **Indexed stores to `$D20D` pop a byte** (section 2.3).
@@ -258,7 +258,7 @@ wait    LDA LEVEL        ; $D20B
   - **Copper:** data is taken at the ack (`COPPER_CYCLE`), so pop on that clock.
   - In both cases the decrement takes effect on the next clock, and the new head byte appears about two clocks later.
 - IRQST bit 5: in FIFO mode, replace the `serial_ip_ready_interrupt` set with the live term from 2.3 / 3.3. The existing `irqst_next <= irqst_reg or not(irqen_reg)` masking stays.
-- `$D20C` writes reach the CONFIG decoder in `pokeymax.vhd` (`addr_decoded4(12)`). Pass the write strobe and data to the FIFO from there, so mono/stereo folding doesn't matter.
+- `$D20C` writes reach the CONFIG decoder in `address_decode.vhdl` (`config_addr(12)`). Pass the write strobe and data to the FIFO from there, so mono/stereo folding doesn't matter.
 - The border compare (AUDCTL = `$28`, SKCTL bits 5–4 ≠ 00, AUDF4 = 0, AUDF3 < border) uses registers already in pokey.vhdl. With border `$00` the compare is always false, so no separate enable is needed.
 
 ## 7. Logic
@@ -272,7 +272,7 @@ wait    LDA LEVEL        ; $D20B
 | **Difference** | **+180** | **+77** | **+1** |
 
 - Yosys maps less tightly than Quartus, so take this as an upper bound. The Quartus fitter report for the `full_quad` build is the real number.
-- The decode and read-back in `pokeymax.vhd` (about 15–20 LEs) is not included.
+- The decode and read-back outside pokey.vhdl (about 15–20 LEs) is not included.
 
 The v0.4 estimate it replaces:
 
@@ -372,5 +372,5 @@ The FIFO and the settings list work with **the copper and the sample engine both
 - **FIFO:** it lives in pokey.vhdl, with its own M9K. All its registers are in POKEY 1 space (SERIN, IRQST, SKSTAT, `LEVEL` at `$D20B`), in config page 1 (`SIOBORDER`) and in config page 2 (`SIOCTL`, `SIODIV`, `SIOTHR`). The 32-byte config window and `CAPABILITY2` exist in every build.
   - `CAPABILITY2` bit 3 follows only the FIFO generic. It must not be gated by RESTRICT's SAMPLE bit or by RESTRICT2's COPPER bit, as the copper's bit is.
   - Builds without the sample engine also have more M9Ks free, so the FIFO fits there too.
-- **Settings list:** the loader uses the register-bus arbiter in pokeymax.vhd, which the copper shares, but it is not part of the copper.
+- **Settings list:** the loader uses the register-bus arbiter (`bus_arbiter.vhdl`), which the copper shares, but it is not part of the copper.
 - **Existing issue to fix along the way:** `COPPER_REQUEST` is only driven inside `sample_on`. With `enable_sample = 0` it is undriven, but it still feeds `COPPER_CYCLE` and the arbiter. Quartus may tie it low with a warning, and simulation sees `'U'`. Add a `sample_off` default (`COPPER_REQUEST <= '0'`, and the copper's address and data) so the arbiter, and the loader's third input, are well defined in every build.
