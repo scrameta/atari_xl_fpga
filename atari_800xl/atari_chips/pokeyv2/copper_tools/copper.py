@@ -12,29 +12,26 @@ the latch to be free (CCTRL bit 6) before setting up the next one, which the que
 A call (CSTART bit 7) runs its entry as one slice and leaves a waiting thread in its WAIT.
 
 copper++ (per thread: ACC, carry C, R0-R15 in the context area; Z means ACC = 0):
-  F0 io     MOVA io       I/O address base+io <= ACC
-  F1 n      STA Rn        Rn = ACC
-  F2 v      LDA #v        ACC = v
-  F3 n      LDA Rn        ACC = Rn
-  F4 v      ADD #v        ACC += v, C = carry out
-  F5 n      ADD Rn
-  F6 v      SUB #v        ACC -= v, C = borrow (ACC was < v)
-  F7 n      SUB Rn
-  F8 lo hi  LDT addr      ACC = RAM[addr + ACC]
-  F9 lo hi  JZ addr       (ACC = 0)    FA JNZ    FB JC    FC JNC
-  FD lo hi n DJNZ addr,Rn Rn -= 1; jump if Rn != 0
-  D8 lo hi n LDT addr,Rn ACC = RAM[addr + Rn]
-  D9 lo hi n JZ addr,Rn  ACC = Rn; jump if it is 0     DA JNZ addr,Rn
-  CE n      INC Rn       Rn += 1 (ACC and C stay)
-  CF n      RSUB Rn      ACC = Rn - ACC, C = borrow (Rn was < ACC)
-  C3 n      SPLIT Rn     Rn = ACC >> 4, ACC = ACC & 15 (C stays)
-  C9 n      MUL Rn       Rn, ACC = the high and low byte of ACC * Rn (unsigned; C stays)
-  FE        LDA TICK      ACC = the tick counter, 8 bits
-  CC io     STORE io      RAM[R15:R14] = I/O address base+io (0 if the copper may not read it), then
+  C0 v      LDA #v        ACC = v                                      C1 n  LDA Rn
+  C2 v      ADD #v        ACC += v, C = carry out                      C3 n  ADD Rn
+  C4 v      SUB #v        ACC -= v, C = borrow (ACC was < v)           C5 n  SUB Rn
+  C6 v      RSUB #v       ACC = v - ACC, C = borrow (v was < ACC)      C7 n  RSUB Rn
+  C8 io     MOVA io       I/O address base+io <= ACC
+  C9 n      STA Rn        Rn = ACC
+  CA io     STORE io      RAM[R15:R14] = I/O address base+io (0 if the copper may not read it), then
                           R15:R14 += 1; a pointer in $0000-$01FF stops the thread: error
-  CD        LDA (R14)+    ACC = RAM[R15:R14], then R15:R14 += 1 (C stays); the same error
-  C1        LOCK          the slice doesn't end at the instruction budget (until UNLOCK,
-  C2        UNLOCK        or the end of the slice: a WAIT, a stall or STOP ends a lock)"""
+  CB n      INC Rn        Rn += 1 (ACC and C stay)
+  CD n      SPLIT Rn      Rn = ACC >> 4, ACC = ACC & 15 (C stays)
+  CF n      MUL Rn        Rn, ACC = the high and low byte of ACC * Rn (unsigned; C stays)
+  D0        LOCK          the slice doesn't end at the instruction budget (until UNLOCK,
+  D1        UNLOCK        or the end of the slice: a WAIT, a stall or STOP ends a lock)
+  D4        LDA TICK      ACC = the tick counter, 8 bits
+  D5        LDA (R14)+    ACC = RAM[R15:R14], then R15:R14 += 1 (C stays); the same error as STORE
+  F2 lo hi  JZ addr       (ACC = 0)    F3 JNZ    F4 JC    F5 JNC
+  F6 lo hi  LDT addr      ACC = RAM[addr + ACC]
+  F8 lo hi n DJNZ addr,Rn Rn -= 1; jump if Rn != 0
+  FA lo hi n JZ addr,Rn   ACC = Rn; jump if it is 0     FB JNZ addr,Rn
+  FE lo hi n LDT addr,Rn  ACC = RAM[addr + Rn]"""
 
 AREA = {1: 0, 2: 1, 3: 2, 4: 3, 5: 3, 6: 4, 7: 4, 8: 5, 9: 5, 10: 6, 11: 7, 12: 8}
 NPAR = 8                              # start parameters: R0-R7
