@@ -544,6 +544,8 @@ ARCHITECTURE vhdl OF pokeymax IS
 	-- SIO receive FIFO
 	signal SERIN_READ : std_logic;        -- this cycle reads POKEY 1's SERIN (6502 or copper)
 	signal SERIN_POP_REG : std_logic;     -- ... a clock later: the read is done, take the byte
+	signal SIO_FIFO_OFF_REG : std_logic;  -- saved setting: 0 = the FIFO's border starts at $10, 1 = at 0 (never in use)
+	signal SIO_FIFO_OFF_NEXT : std_logic;
 	signal SIO_EXT_WE : std_logic;
 	signal SIO_EXT_ADDR : std_logic_vector(2 downto 0);
 	signal SIO_EXT_DO : std_logic_vector(7 downto 0);
@@ -1043,6 +1045,7 @@ PORT MAP(CLK => CLK,
 		 keyboard_scan_enable => KEYBOARD_SCAN_ENABLE,
 		 keyboard_scan_update => KEYBOARD_SCAN_UPDATE,
 		 SERIN_POP => SERIN_POP_REG,
+		 SIO_FIFO_OFF => SIO_FIFO_OFF_REG,
 		 SIO_EXT_WE => SIO_EXT_WE,
 		 SIO_EXT_ADDR => SIO_EXT_ADDR,
 		 SIO_EXT_DO => SIO_EXT_DO
@@ -1772,6 +1775,7 @@ begin
 		CONFIG_ENABLE_REG <= '0';
 		VERSION_LOC_REG <= (others=>'0');
 		PAL_REG <= '1';
+		SIO_FIFO_OFF_REG <= '0';
 		if (enable_psg=1) then
 			PSG_FREQ_REG <= "00"; --2MHz
 			PSG_STEREOMODE_REG <= "01"; --Polish
@@ -1805,6 +1809,9 @@ begin
 		CONFIG_ENABLE_REG <= CONFIG_ENABLE_NEXT;
 		VERSION_LOC_REG <= VERSION_LOC_NEXT;
 		PAL_REG <= PAL_NEXT;
+		if (enable_sio_fifo=1) then
+			SIO_FIFO_OFF_REG <= SIO_FIFO_OFF_NEXT;
+		end if;
 		if (enable_psg=1) then
 			PSG_FREQ_REG <= PSG_FREQ_NEXT;
 			PSG_STEREOMODE_REG <= PSG_STEREOMODE_NEXT;
@@ -1852,6 +1859,7 @@ process(CONFIG_WRITE_ENABLE, WRITE_DATA, addr_decoded4,
 	RESTRICT_CAPABILITY_REG,
 	CHANNEL_EN_REG,
 	PAL_REG,
+	SIO_FIFO_OFF_REG,
 	MIX_SEL1_REG, MIX_SEL2_REG,
 	CONFIG_PAGE2, RESTRICT2_REG
 )
@@ -1891,6 +1899,7 @@ begin
 	RESTRICT2_NEXT <= RESTRICT2_REG;
 
 	PAL_NEXT <= PAL_REG;
+	SIO_FIFO_OFF_NEXT <= SIO_FIFO_OFF_REG;
 
 	MIX_SEL1_NEXT <= MIX_SEL1_REG;
 	MIX_SEL2_NEXT <= MIX_SEL2_REG;
@@ -1909,7 +1918,8 @@ begin
 				IRQ_EN_NEXT <= flash_do_slow(3);
 				DETECT_RIGHT_NEXT <= flash_do_slow(4);
 				PAL_NEXT <= flash_do_slow(5);
-					-- 6-7 reserved
+				SIO_FIFO_OFF_NEXT <= flash_do_slow(6);
+					-- 7 reserved
 				POST_DIVIDE_NEXT <= flash_do_slow(15 downto 8);
 				GTIA_ENABLE_NEXT <= flash_do_slow(19 downto 16);
 				ADC_VOLUME_NEXT <= flash_do_slow(21 downto 20);
@@ -1944,6 +1954,7 @@ begin
 			IRQ_EN_NEXT <= WRITE_DATA(3);
 			DETECT_RIGHT_NEXT <= WRITE_DATA(4);
 			PAL_NEXT <= WRITE_DATA(5);
+			SIO_FIFO_OFF_NEXT <= WRITE_DATA(6);
 		end if;
 
 		if (addr_decoded4(2)='1') then
@@ -2039,6 +2050,7 @@ CPU_FLASH_REQUEST_REG, CPU_FLASH_WRITE_N_REG,
 RESTRICT_CAPABILITY_REG,
 CHANNEL_EN_REG,
 PAL_REG,
+SIO_FIFO_OFF_REG,
 MIX_SEL1_REG, MIX_SEL2_REG,
 CONFIG_PAGE2, RESTRICT2_REG, SIO_EXT_DO
 )
@@ -2054,6 +2066,9 @@ begin
 			CONFIG_DO(3) <= IRQ_EN_REG;
 			CONFIG_DO(4) <= DETECT_RIGHT_REG;
 			CONFIG_DO(5) <= PAL_REG;
+			if (enable_sio_fifo=1) then
+				CONFIG_DO(6) <= SIO_FIFO_OFF_REG;
+			end if;
 	end if;	
 
 	ACTUAL_CAPABILITY := (others=>'0');
