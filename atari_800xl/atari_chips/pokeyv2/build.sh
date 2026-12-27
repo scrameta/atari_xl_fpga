@@ -1536,6 +1536,19 @@ foreach my $typeboard (sort keys %variants)
 		
 			#Synthesize
 			`quartus_sh --flow compile $type > build.log 2> build.err`;
+
+			#A small timing miss is often just an unlucky placement: try again with other fitter seeds.
+			#The last seed used is in the qsf. No timing report (failed to fit) means no retry.
+			my $timingmissed = (`grep "Timing requirements not met" output_files/$type.sta.rpt 2> /dev/null` ne "");
+			foreach my $seed (2..4)
+			{
+				last if (not $timingmissed);
+				print "$dir: timing not met, trying fitter seed $seed\n";
+				`echo 'set_global_assignment -name SEED $seed' >>$type.qsf`;
+				`rm -f output_files/$type.sta.rpt`;
+				`quartus_sh --flow compile $type > build.log 2> build.err`;
+				$timingmissed = (`grep "Timing requirements not met" output_files/$type.sta.rpt 2> /dev/null` ne "");
+			}
 		
 			#Create a plain old pof file
 			#The sof file is compressed
@@ -1603,6 +1616,7 @@ foreach my $typeboard (sort keys %variants)
 			$status =~ s/^[;\s]*Flow Status\s*;\s*//;
 			$status =~ s/[;\s]*$//;
 			$status = "no flow report, see build.log" if ($status eq "");
+			$status .= ", TIMING NOT MET, don't release" if ($timingmissed);
 			print "Done $dir: $status\n";
 			exit 0;
 		}
