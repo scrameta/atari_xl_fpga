@@ -65,7 +65,7 @@ ENTITY pokeymax IS
 	
 		sid_wave_base : integer := 42496; --to_integer(unsigned(x"a600"));
 
-		sample_ram_size : integer := 43008; --to_integer(unsigned(x"a600"));
+		sample_ram_size : integer := 43008; -- 42K or 64K (65536): CAPABILITY2 has no others
 
 		flash_addr_bits : integer := 16;
 
@@ -1548,14 +1548,9 @@ sample_on : if enable_sample=1 generate
 		ADPCM_STEP_VALUE => FLASH_DO_SLOW(14 downto 0)
 	);
 
-packed_ram45 : if sample_ram_size=46080 generate 
-	sample_ram_inst : entity work.m9k_grouped
-	GENERIC MAP
-	(
-		 NUM_GROUPS        => 5,
-		 --EXTRA_RAM_BLOCKS => 3
-		 EXTRA_RAM_BLOCKS  => 0
-	)
+-- 42K in 41 M9Ks
+packed_ram42 : if sample_ram_size=43008 generate 
+	sample_ram_inst : entity work.sample_ram_42k
 	PORT MAP
 	(
 	        clock => clk,
@@ -1586,7 +1581,7 @@ packed_ram64 : if sample_ram_size=65536 generate
 	);
 end generate;
 
-normal_ram : if not(sample_ram_size=65536 or sample_ram_size=46080) generate 
+normal_ram : if not(sample_ram_size=65536 or sample_ram_size=43008) generate 
 	sample_ram_inst : entity work.generic_ram_infer
 	GENERIC MAP
 	(

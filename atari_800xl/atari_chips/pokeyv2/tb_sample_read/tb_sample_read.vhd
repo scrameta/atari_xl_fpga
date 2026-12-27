@@ -27,10 +27,16 @@ use ieee.numeric_std.all;
 use std.textio.all;
 
 entity tb_sample_read is
-  generic (PART : natural := 0);   -- 0: the 6502 alone, 1: with sample channels, 2: and the copper
+  generic (PART : natural := 0);   -- 0: the 6502 alone, 1: with sample channels, 2: and the copper, 3: 1 with 42K of RAM
 end entity;
 
 architecture sim of tb_sample_read is
+  function choose(small, large : natural) return natural is
+  begin
+    if PART = 3 then return small; else return large; end if;
+  end function;
+  constant RAM_SIZE : natural := choose(43008, 65536);
+  constant NINTH    : natural := choose(16#A000#, 16#F800#);   -- a page of the ninth bits
   signal phi2 : std_logic := '1';
   signal a : std_logic_vector(7 downto 0) := x"00";
   signal d : std_logic_vector(7 downto 0) := (others => 'Z');
@@ -55,7 +61,7 @@ begin
   dut : entity work.pokeymax
     generic map (pokeys => 1, ext_bits => 4, a4_bit => 1, a5_bit => 2, a6_bit => 3, a7_bit => 4, pll_v2 => 0,
                  enable_covox => 1, enable_sample => 1, enable_copper => 1, enable_iox => 0,
-                 sample_ram_size => 65536, paddle_lvds => 0, paddle_comp => 1)
+                 sample_ram_size => RAM_SIZE, paddle_lvds => 0, paddle_comp => 1)
     port map (PHI2 => phi2, CLK_OUT => open, CLK_SLOW => '0', CLK0 => '0', CLK1 => '0', D => d, A => a(3 downto 0),
               W_N => w_n, IRQ => irq, SOD => open, ACLK => open, BCLK => bclk, SID => '1', CS0_N => cs0_n, CS1 => '1',
               AUD => open, EXT => ext, PADDLE_P => open, PADDLE_N => open, K => open, KR1 => '1', KR2 => '1',
@@ -156,7 +162,7 @@ begin
     begin
       readback(16#0480#, 150, 5, msg & ", 9 cycles");
       readback(16#0400#, 100, 0, msg & ", 4 cycles");
-      readback(16#FAC0#, 100, 5, msg & ", ninth bits");        -- $E000-$FBFF is in the ninth bits
+      readback(NINTH + 16#2C0#, 100, 5, msg & ", ninth bits");
       if PART < 2 then readback(16#FFF0#, 32, 5, msg & ", wrap to 0"); end if;   -- $0000 is the copper's
       -- RAMDATA doesn't step
       setaddr(16#0410#);
@@ -171,7 +177,7 @@ begin
     begin
       -- cc65's sample[7] = x
       for page in 0 to 1 loop
-        x := 16#0A80# + page * 16#F000#;                       -- also in the ninth bits
+        x := 16#0A80# + page * (NINTH - 16#0800#);                       -- also in the ninth bits
         setaddr(x);
         for i in 0 to 63 loop sta_ind(RAMDATAINC, pat(i + 9), (i mod 8) * (i mod 3) * 4); end loop;
         expect_addr(x + 64, msg & ": STA (zp),Y");
@@ -197,7 +203,8 @@ begin
   begin
     idle(20);
     for i in 0 to 7 loop cycle(false, 16#10# * (i mod 2), false, 0, v); end loop;   -- A4 moves: stereo is detected
-    fill(16#0400#, 300, "fill"); fill(16#FAC0#, 100, "fill, ninth bits"); fill(16#FFF0#, 32, "fill, wrap");
+    fill(16#0400#, 300, "fill"); fill(NINTH + 16#2C0#, 100, "fill, ninth bits");
+    if PART < 3 then fill(16#FFF0#, 32, "fill, wrap"); end if;
     if PART = 0 then
       all_reads("alone"); all_writes("alone");
 
@@ -211,13 +218,13 @@ begin
 
     if PART > 0 then     -- four 8-bit sample channels at a high rate, from a page of the ninth bits
       for ch in 1 to 4 loop
-        sta(16#88#, ch); sta(16#89#, 0); sta(16#8A#, 16#E8#); sta(16#8B#, 255); sta(16#8C#, 0);
+        sta(16#88#, ch); sta(16#89#, 0); sta(16#8A#, choose(16#A0#, 16#E8#)); sta(16#8B#, 255); sta(16#8C#, 0);
         sta(16#8D#, 7 + ch); sta(16#8E#, 0); sta(16#8F#, 0);
       end loop;
       sta(16#93#, 16#F0#); sta(16#90#, 15);
     end if;
 
-    if PART = 1 then
+    if PART = 1 or PART = 3 then
       all_reads("samples"); all_writes("samples");
     end if;
 
