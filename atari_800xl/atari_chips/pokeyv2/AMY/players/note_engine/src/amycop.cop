@@ -15,7 +15,7 @@
 ;   - Each thread has an accumulator (ACC), a carry (C) and 16 byte registers, R0 to R15. They keep
 ;     their values when the program stops, so the next start finds what the last one left.
 ;   - The 6502 starts a thread at an address, with up to 8 parameters, which arrive in R0 to R7.
-;   - MOVE and MOVA write a chip register: the operand is added to the thread's register base,
+;   - MOVE and MOVA write an I/O address, a chip's register: the operand is added to the thread's I/O base,
 ;     which is $C0 (AMY, $D2C0) here.
 ;   - WAIT n sleeps for n ticks. The players set the tick to 1 ms.
 ;
