@@ -1,30 +1,32 @@
 # PokeyMAX copper — spec v0.12
 
-A small list processor in PokeyMAX's sample engine. It plays register-write programs from sample memory on a timer, so music, sound effects and I/O sequences cost the 6502 nothing per frame. In the spirit of the Amiga copper, it mostly moves values into registers and waits. With the copper++ instructions (an accumulator, 16 registers per thread, tables and branches), it also runs note engines for any chip from a few parameters per note.
+A small list processor in PokeyMAX's sample engine. It plays register-write programs from sample memory on a timer, so music, sound effects and I/O sequences cost the 6502 nothing per frame. In the spirit of the Amiga copper, it mostly moves values into registers and waits. With the copper++ instructions (an accumulator, 16 registers per thread, tables and branches), it can also run note engines for any chip from a few parameters per note.
+
+This document describes the hardware only. The programs written for it so far, and the choices they make (such as where they load and the tick they use), are in copper_programs.md. Nothing there is a rule of the copper.
 
 Changes from v0.4, the last spec in the repo:
 
 - **The spec matches `copper.vhdl` v0.7.1 again.** That covers copper++ (`MOVA`, `STA`, `LDA`, `ADD`, `SUB`, `LDT`, the branches, `DJNZ`), `LOCK`/`UNLOCK`, `CPARAM`, freezing outside a lock, the start latch, bus backpressure, and the 512-byte context area.
 - **The context area moved** from `$FE00-$FFFF` to `$0000-$01FF`, the start of sample RAM (section 7), so it is in the same place whatever the size of the RAM, and the rest is one block.
-- **New: `STORE r`** reads a register into sample RAM through a pointer in R15:R14. With the SIO receive FIFO, the copper can receive whole SIO transfers into sample RAM (section 9). This replaces copper_store_ext.md.
+- **New: `STORE`** reads a hardware register into sample RAM through a pointer in R15:R14. With the SIO receive FIFO, the copper can receive whole SIO transfers into sample RAM (section 9). This replaces copper_store_ext.md.
 - `CAPABILITY2` bit 3 and `$D222-$D224` now belong to the SIO FIFO (section 6).
 - **New in v0.9: a tick in exact milliseconds,** `CCTRL` bit 3 (section 5). A `CTICKH` write now also restarts the period.
 - **New in v0.10: a call,** `CSTART` bit 7 (section 6). It runs an entry on a waiting thread, which then goes on with its `WAIT`.
 - **New in v0.10: `LDA TICK`** reads a tick counter (sections 3.2 and 5).
-- **New in v0.11: more arithmetic.** `LDT`, `JZ` and `JNZ` with a register, `INC` and `RSUB` (section 3.2).
+- **New in v0.11: more arithmetic.** `LDT`, `JZ` and `JNZ` with an `Rn`, `INC` and `RSUB` (section 3.2).
 - **New in v0.12: `LDA (R14)+`** loads from sample RAM through the same pointer as `STORE` (section 3.3). It replaces `STOREA`, which stored a byte and added it to ACC, and has its opcode, `$CD`, now without an operand.
 - Logic measured with yosys (section 10).
 
-Items marked **[open]** still need a decision. copper_pain_points.md lists further proposals.
+Items marked **[open]** still need a decision. copper_pain_points.md lists what got in the way of the first programs, with further proposals.
 
 ## 1. Overview
 
 - Programs live in the **64 KiB sample RAM**, shared with sample playback, and are uploaded with RAMADDR/RAMDATAINC.
-- **8 threads.** Each has its own program counter, wait counter, register base, carry and accumulator, 16 registers R0–R15, and an 8-entry return stack. Typically there is one thread per sound channel: each channel repeats its own patterns, so separate threads compress much better than one thread for the whole chip.
+- **8 threads.** Each has its own program counter, wait counter, register base, carry and accumulator, 16 thread registers R0–R15, and an 8-entry return stack. One thread per sound channel is a natural use, but any thread can drive any chip.
 - **Thread state is kept in sample RAM**, in a 512-byte context area at `$0000-$01FF` (section 7). While the copper runs, that area belongs to it: load programs and samples from `$0200` up.
 - Threads run on a common **tick**, by default one per video frame, counted from the Atari's own clock, or optionally in exact milliseconds (section 5). On each tick, every running thread whose wait has run out executes instructions until its next `WAIT`.
 - Register accesses go through the same internal register path as CPU accesses, so the copper can drive every chip: the four POKEYs, both SIDs, both PSGs, COVOX and the sample player itself, and AMY.
-- Builds: only the 10M16 build with 64 KiB sample RAM has the copper so far (`enable_copper`). The copper itself also works with a smaller RAM; the current players don't, as their program is at `$E000` and they check for 64 KiB.
+- Builds: only the 10M16 build with 64 KiB sample RAM has the copper so far (`enable_copper`). The copper itself also works with a smaller RAM.
 
 ## 1a. Two ways to use it
 
@@ -46,7 +48,7 @@ With copper++ the program can also compute pitches and envelopes from its parame
 
 ## 2. Register space
 
-The copper addresses the `$D2xx` page by its low byte, with the same addresses as the 6502 and the full map (`$D200` POKEY 1 ... `$D2C0` AMY). `MOVE r`, `MOVA r`, `WAITBIT r` and `STORE r` all access register `base + r`, wrapping within the page; `base` is the thread's 8-bit register base. The rules below apply to the resulting address, for reads and writes alike.
+The copper addresses the `$D2xx` page by its low byte, with the same addresses as the 6502 and the full map (`$D200` POKEY 1 ... `$D2C0` AMY). An instruction names a hardware register by an offset, `hw`: `MOVE`, `MOVA`, `WAITBIT`, `WAITCLR` and `STORE` all access `$D200 + base + hw`, where `base` is the thread's 8-bit register base. The sum wraps within the page. The base can point anywhere in it, so `MOVE`, whose `hw` is only 0–63, still reaches every register. The rules below apply to the resulting address, for reads and writes alike.
 
 The copper's decode doesn't depend on the CPU's view:
 
@@ -65,13 +67,34 @@ Everything else is reachable, including all of POKEY 1: its audio, and its I/O (
 
 ## 3. Instructions
 
-The first byte gives the opcode; the top two bits select the group. `r` is a register offset (added to the base), `Rn` one of the thread's registers R0–R15 (the low 4 bits of the operand), `lo hi` a 16-bit sample RAM address.
+The first byte is the opcode. The three most common instructions keep a 6-bit value in it, to save a byte, so the top two bits tell them apart:
+
+| Top two bits | Instruction | Low 6 bits |
+|---|---|---|
+| `00` | `MOVE` | the hardware register, `hw` |
+| `01` | `WAIT` | ticks − 1 |
+| `10` | `REF` | instruction count − 1 |
+| `11` | all the others | which one |
+
+The `11` codes have no further system. `SIGNAL`, `FORK` and `KILL` have a signal or thread number in the low 3 bits, and most of the arithmetic is at `$F0` and up, but later instructions took whatever codes were free.
+
+**Two kinds of register** appear as operands, and they have nothing to do with each other:
+
+| | `hw` | `Rn` |
+|---|---|---|
+| What | a **hardware register**: POKEY, SID, PSG, AMY and so on | a **thread register**, one of the thread's own R0–R15 |
+| Where | at `$D200 + base + hw` (section 2) | in the thread's part of the context area (section 7) |
+| Range | 0–63 in `MOVE`, 0–255 in the others | 0–15, the low 4 bits of the operand byte `nn` |
+| Register base | is added | plays no part |
+| Shared | by all threads, and the 6502 | no: an instruction can't name another thread's |
+
+In the encodings, `hh` is the byte with `hw`, and `lo hi` a 16-bit sample RAM address.
 
 ### 3.1 Moves, waits and flow
 
 | Encoding | Bytes | Instruction | Meaning |
 |---|---|---|---|
-| `00rrrrrr vv` | 2 | `MOVE r, v` | Write `v` to register `base + r` (r = 0–63) |
+| `00hhhhhh vv` | 2 | `MOVE hw, v` | Write `v` to hardware register `base + hw` (hw = 0–63) |
 | `01nnnnnn` | 1 | `WAIT n` | Wait `n` ticks (1–64; the field holds `n−1`) |
 | `10nnnnnn lo hi` | 3 | `REF addr, n` | Execute the `n` instructions (1–64; field `n−1`) at `addr`, then continue after the `REF` |
 | `11000000 nn` | 2 | `BASE n` | Set this thread's register base to `n` |
@@ -82,20 +105,20 @@ The first byte gives the opcode; the top two bits select the group. `r` is a reg
 | `11000110 lo hi` | 3 | `JUMP addr` | Continue at `addr` |
 | `11000111 lo hi` | 3 | `CALL addr` | Push the return address; continue at `addr` until `RET` |
 | `11001000` | 1 | `RET` | Return from `CALL` |
-| `1100101p rr mm` | 3 | `WAITBIT r, m` (p=0) / `WAITCLR r, m` (p=1) | Stall while `(reg & m) != 0` (p=0) or `== 0` (p=1) |
-| `11001100 rr` | 2 | `STORE r` | `RAM[R15:R14] <= reg`, then `R15:R14 += 1` (section 3.3) |
+| `1100101p hh mm` | 3 | `WAITBIT hw, m` (p=0) / `WAITCLR hw, m` (p=1) | Stall while `(reg & m) != 0` (p=0) or `== 0` (p=1) |
+| `11001100 hh` | 2 | `STORE hw` | `RAM[R15:R14] <= reg`, then `R15:R14 += 1` (section 3.3) |
 | `11010sss` | 1 | `SIGNAL s` | Set signal flag `s` (0–7); IRQ if enabled (section 6) |
 | `11100ttt lo hi` | 3 | `FORK t, addr` | Start thread `t` at `addr` with this thread's base (restarts it if running) |
 | `11101ttt` | 1 | `KILL t` | Stop thread `t` |
 | `11111111` | 1 | `STOP` | Stop this thread |
 
-`reg` means register `base + r`, after the rules of section 2.
+`reg` means hardware register `base + hw`, after the rules of section 2.
 
 ### 3.2 copper++: accumulator, registers, tables, branches
 
 | Encoding | Bytes | Instruction | Meaning |
 |---|---|---|---|
-| `11110000 rr` | 2 | `MOVA r` | Write ACC to register `base + r` |
+| `11110000 hh` | 2 | `MOVA hw` | Write ACC to hardware register `base + hw` |
 | `11110001 nn` | 2 | `STA Rn` | `Rn = ACC` |
 | `11110010 xx` | 2 | `LDA #x` | `ACC = x` |
 | `11110011 nn` | 2 | `LDA Rn` | `ACC = Rn` |
@@ -118,20 +141,20 @@ The first byte gives the opcode; the top two bits select the group. `r` is a reg
 | `11111101 lo hi nn` | 4 | `DJNZ addr, Rn` | `Rn -= 1`; jump if Rn ≠ 0 |
 
 - Only `ADD`, `SUB` and `RSUB` change C. `LDA`, `STA`, `LDT`, `INC` and the rest leave it alone.
-- `LDT`, `JZ` and `JNZ` with a register do what `LDA Rn` and the plain instruction do, in one instruction.
+- `LDT`, `JZ` and `JNZ` with an `Rn` do what `LDA Rn` and the plain instruction do, in one instruction.
 - A loop upwards over a table: `INC` the index, and count with `DJNZ` in another register.
 - ACC and C are part of the thread's context, and survive waits and context switches.
 - R0–R15 live in the context area, so each `Rn` access is one RAM access (section 4). A host start loads R0–R7 from its `CPARAM`s; a `FORK` leaves the registers as they were.
 
 ### 3.3 The pointer: `STORE` and `LDA (R14)+`
 
-`STORE r` reads register `base + r` and writes the byte to sample RAM at R15:R14 (R14 the low byte). `LDA (R14)+` loads ACC from sample RAM at R15:R14, and leaves C alone. Both then increment R15:R14 as a 16-bit pointer, wrapping at `$FFFF`.
+`STORE hw` reads hardware register `base + hw` and writes the byte to sample RAM at R15:R14 (R14 the low byte). `LDA (R14)+` loads ACC from sample RAM at R15:R14, and leaves C alone. Both then increment R15:R14 as a 16-bit pointer, wrapping at `$FFFF`.
 
-- **The pointer** is two ordinary registers, so it needs no new per-thread state. Programs set it with `LDA #lo / STA R14 / LDA #hi / STA R15`, and read it back the same way. There is one pointer per thread: to read one block while writing another, swap it.
+- **The pointer** is two ordinary thread registers, so it needs no new per-thread state. Programs set it with `LDA #lo / STA R14 / LDA #hi / STA R15`, and read it back the same way. There is one pointer per thread: to read one block while writing another, swap it.
 - **A pointer inside the context area** (`$0000-$01FF`) stops the thread with its error flag set; nothing is written, and ACC and the pointer stay. A runaway `STORE` can't overwrite other threads' state. A pointer that wraps past `$FFFF`, or was never set and is still 0, stops the thread the same way. Program memory is not protected.
 - **A read the copper may not make** (section 2): `STORE` stores 0. There is then no bus access, so no read side effect.
-- **Buffers and long tables.** `LDA (R14)+` then `MOVA r` plays a buffer out to a register, such as SEROUT, and a table read in order can be longer than `LDT`'s 256 bytes.
-- **Cost,** uncontended: `STORE` takes 2 fetches, 1 chip read, 2 register reads, 1 data write, 1 register write (2 when R14 wraps), plus one clock for the address, about 26 clocks (0.45 µs). `LDA (R14)+` has 1 fetch and no chip read, about 20 clocks (0.35 µs).
+- **Buffers and long tables.** `LDA (R14)+` then `MOVA hw` plays a buffer out to a register, such as SEROUT, and a table read in order can be longer than `LDT`'s 256 bytes.
+- **Cost,** uncontended: `STORE` takes 2 fetches, 1 chip read, 2 `Rn` reads, 1 data write, 1 `Rn` write (2 when R14 wraps), plus one clock for the address, about 26 clocks (0.45 µs). `LDA (R14)+` has 1 fetch and no chip read, about 20 clocks (0.35 µs).
 
 **SIO's checksum** is a second pass over the block:
 
@@ -164,7 +187,7 @@ $2003  MOVE 0, $60
 
 - **Counting:** the count is in instructions, not bytes (a 2-byte `MOVE` and a 1-byte `WAIT` are one each). An instruction executed inside a `REF` can itself be a `REF` or `CALL`; it counts as one instruction of the outer `REF`, however many it runs in turn.
 - **Nesting** is limited by the 8-entry return stack. A `REF` or `CALL` that is the last instruction of a counted level replaces that level (a tail call), so it doesn't use a stack entry.
-- This is an LZ-style back-reference: any earlier passage can be reused without having been written as a subroutine, which is what makes converted music small. The converter produces `REF`s; `CALL`/`RET` are for hand-written programs.
+- This is an LZ-style back-reference: any earlier passage can be reused without having been written as a subroutine, which is what makes converted music small. `REF`s suit a converter, which can find the repeats; `CALL`/`RET` are easier to write by hand.
 - **A jump inside a level** (`JUMP`, a branch, `DJNZ`) leaves the stack alone. The level still returns to where it was called from when its count runs out (or at `RET`). Programs can use this to take a different route through shared material and still come back to the original place.
 - **Stack entry:** the return address (16 bits) and the outer level's remaining count (8 bits; `CALL` stores "unlimited"). Each instruction executed inside a `REF` decrements that `REF`'s count. When the count reaches zero the level pops.
 
@@ -229,7 +252,7 @@ Ten registers at the free end of the SAMPLE block:
 - **The start latch.** There is one latch. A start waits in it until its thread is at rest, meaning stopped or waiting at a `WAIT`. It never cuts a running slice short.
   - It is served between two instructions of another thread, or between slices.
   - The started thread gets wait 0, an empty stack, ACC = 0 and C = 0.
-  - While the latch is full (`CCTRL` bit 6), the 6502 must not write `CPARAM` or `CSTART`. So a start to a busy thread can make the 6502 wait at its next one; in practice the players don't (copper_pain_points.md item 1).
+  - While the latch is full (`CCTRL` bit 6), the 6502 must not write `CPARAM` or `CSTART`. So a start to a busy thread can make the 6502 wait at its next one.
 - **A call** (`CSTART` bit 7) runs an entry on a waiting thread without losing the program it is in.
   - The entry runs to its `STOP`, and the thread then goes on with the rest of its `WAIT`. Its PC, base, ACC, C, stack and `REF` counts are as they were.
   - The entry has its own base (`CBASE`), ACC = 0 and C = 0. **R0–R15 are the thread's own,** and `CPARAM`s go to R0 up, as in a start. So the entry can change what the program does next, but a program that is called with parameters must not keep anything in those registers.
@@ -285,21 +308,15 @@ The first 512 bytes of sample RAM, `$0000-$01FF`, hold 64 bytes per thread (thre
 - Only the running thread's header is held in flip-flops. The others live in RAM, and R0–R15 are always in RAM.
 - Samples and programs must leave this area alone while the copper runs; `STORE` refuses to write into it. The copper only writes to a thread's part once that thread is started, so software that doesn't use the copper can still load samples from `$0000`.
 - The address is the `CTX_ADDR` generic of `copper.vhdl` (512-byte aligned).
-- The CPU can read it through RAMADDR/RAMDATA, for debugging or to fetch a thread's results (an ACC stored to a register, a `STORE` pointer). Writing it while the copper runs is undefined.
+- The CPU can read it through RAMADDR/RAMDATA, for debugging or to fetch a thread's results (an ACC stored to an `Rn`, a `STORE` pointer). Writing it while the copper runs is undefined.
 
-## 8. Program sizes
+## 8. Where programs go
 
-These are POKEY tunes converted from their register logs (sapcap). Each has one thread per channel plus AUDCTL, uses this encoding, and is compressed with greedy nested `REF`s:
+The hardware fixes only two things: the context area at `$0000-$01FF`, and that programs are in sample RAM. The rest is up to the software:
 
-| Tune | Length | Flat MOVE/WAIT | Copper program |
-|---|---|---|---|
-| Draconus | 3:00 | 56 KB | 4.1 KB |
-| Zybex | 2:11 | 34 KB | 2.5 KB |
-| Warhawk | 3:37 | 102 KB | 8.3 KB |
-
-The 6502 players for these tunes cost 5–6 scanlines a frame on average and 11–14 at worst; the copper takes that to zero.
-
-The AMY players (drum machine, AMY Music Box, amyconv) share one generic copper++ note engine of about 1.2 KB, with only the tables per instrument (copper_pain_points.md).
+- **Address.** A program can be anywhere from `$0200` to the end of the RAM; no address is special. A thread starts where `CADDR` or `FORK` says.
+- **Layout.** There can be any number of programs, in any order, and threads can share code and tables. Addresses in `REF`, `JUMP`, `CALL`, `FORK`, `LDT` and the branches are absolute, so a program has to be assembled for the address it is loaded at.
+- **Sharing with samples.** Programs, tables, buffers and samples share the RAM. Nothing but the context area is protected, so the software has to keep them apart.
 
 ## 9. Serial I/O
 
@@ -369,11 +386,9 @@ The next ones went through GHDL's Verilog output, which gives other totals, so v
 
 ## 11. Tools and tests
 
-- **Models and converters:**
+- **Model and assembler:**
   - `copper_tools/copper.py`: a Python model of the instruction set and scheduler, with its tests in `tests/` (`test_store.py` for `STORE` and `LDA (R14)+`);
-  - `copasm.py`, beside it: an assembler for this spec's syntax. `copasm.md` describes it;
-  - `AMY/players/note_engine/src/amycop.cop`, the generic AMY note engine: commented source, and the example to start from;
-  - `mkcopper.py` (not in this repo): register log → threads → nested-`REF` compression → binary plus a 6502 loader.
+  - `copasm.py`, beside it: an assembler for this spec's syntax. `copasm.md` describes it.
 - `tb_sio_fifo/tb_copper_store.vhd` (GHDL; `tb_sio_fifo/run.sh`) tests `STORE` and `LDA (R14)+`:
   - 40 `STORE`s across a page boundary, then the checksum loop of section 3.3 over them, with the final pointer checked;
   - `LDA (R14)+` keeping C, and the byte going out with `MOVA`;
@@ -381,7 +396,6 @@ The next ones went through GHDL's Verilog output, which gives other totals, so v
   - a protected register storing 0;
   - the clocks that both instructions and the checksum loop take.
 - `tb_sio_fifo/tb_copper_call.vhd` tests the call: a program with state in its stack, `REF` count, base, ACC and C makes the same writes in the same ticks with calls as without, at each clock around a tick. It also covers freezing, stopped threads, entries that take over, `FORK`s and starts of other threads during a call, and `CKILL`. `test_call.py` runs the same programs in the model.
-- `AMY/players/note_engine/tests/test_vib.py` tests the AMY players' vibrato call.
 - `tb_sio_fifo/tb_copper_tick.vhd` tests the tick periods and `LDA TICK`.
 - `tb_sio_fifo/tb_copper_sigirq.vhd` tests the signal IRQ through `sample/top.vhdl`: which writes end it, and a `SIGNAL` at each clock around a `CSIG` write.
 - `tb_sio_fifo/tb_copper_alu.vhd` tests the arithmetic: each result and carry, with edge values and pseudo-random ones. `test_alu.py` does the same in the model.

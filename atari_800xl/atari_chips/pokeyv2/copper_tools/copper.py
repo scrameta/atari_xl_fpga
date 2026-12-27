@@ -12,7 +12,7 @@ the latch to be free (CCTRL bit 6) before setting up the next one, which the que
 A call (CSTART bit 7) runs its entry as one slice and leaves a waiting thread in its WAIT.
 
 copper++ (per thread: ACC, carry C, R0-R15 in the context area; Z means ACC = 0):
-  F0 r      MOVA r        register base+r <= ACC
+  F0 hw     MOVA hw       hardware register base+hw <= ACC
   F1 n      STA Rn        Rn = ACC
   F2 v      LDA #v        ACC = v
   F3 n      LDA Rn        ACC = Rn
@@ -28,7 +28,7 @@ copper++ (per thread: ACC, carry C, R0-R15 in the context area; Z means ACC = 0)
   CE n      INC Rn       Rn += 1 (ACC and C stay)
   CF n      RSUB Rn      ACC = Rn - ACC, C = borrow (Rn was < ACC)
   FE        LDA TICK      ACC = the tick counter, 8 bits
-  CC r      STORE r       RAM[R15:R14] = register base+r (0 if the copper may not read it), then
+  CC hw     STORE hw      RAM[R15:R14] = hardware register base+hw (0 if the copper may not read it), then
                           R15:R14 += 1; a pointer in $0000-$01FF stops the thread: error
   CD        LDA (R14)+    ACC = RAM[R15:R14], then R15:R14 += 1 (C stays); the same error
   C1        LOCK          the slice doesn't end at the instruction budget (until UNLOCK,
