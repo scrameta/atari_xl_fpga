@@ -27,6 +27,11 @@ def test_alu():
                     th, _ = step(code, a, c, (0, 0, 0, b), ram)
                     v = f(a, b)
                     assert (th.acc, th.c, th.r[3]) == (v & 255, not 0 <= v <= 255, b), (name, a, b, c)
+        for b in (0, 1, 127, 128, 255):                 # and with #x
+            code = assemble(text='%s #%d' % (name, b)).code
+            for a in range(256):
+                th, _ = step(code, a, False, (), ram); v = f(a, b)
+                assert (th.acc, th.c) == (v & 255, not 0 <= v <= 255), (name, a, b)
 
 
 def test_inc():

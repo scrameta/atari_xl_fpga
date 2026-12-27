@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""copper.py - behavioural model of the PokeyMAX copper (copper_spec.md v0.13); copasm.py is
+"""copper.py - behavioural model of the PokeyMAX copper (copper_spec.md v0.14); copasm.py is
 the assembler. The model follows copper.vhd's scheduling (round robin, 16-instruction
 slices, tail calls, starts served between instructions), so the two give the same register
 writes in the same order.
@@ -12,29 +12,26 @@ the latch to be free (CCTRL bit 6) before setting up the next one, which the que
 A call (CSTART bit 7) runs its entry as one slice and leaves a waiting thread in its WAIT.
 
 copper++ (per thread: ACC, carry C, R0-R15 in the context area; Z means ACC = 0):
-  F0 io     MOVA io       I/O address base+io <= ACC
-  F1 n      STA Rn        Rn = ACC
-  F2 v      LDA #v        ACC = v
-  F3 n      LDA Rn        ACC = Rn
-  F4 v      ADD #v        ACC += v, C = carry out
-  F5 n      ADD Rn
-  F6 v      SUB #v        ACC -= v, C = borrow (ACC was < v)
-  F7 n      SUB Rn
-  F8 lo hi  LDT addr      ACC = RAM[addr + ACC]
-  F9 lo hi  JZ addr       (ACC = 0)    FA JNZ    FB JC    FC JNC
-  FD lo hi n DJNZ addr,Rn Rn -= 1; jump if Rn != 0
-  D8 lo hi n LDT addr,Rn ACC = RAM[addr + Rn]
-  D9 lo hi n JZ addr,Rn  ACC = Rn; jump if it is 0     DA JNZ addr,Rn
-  CE n      INC Rn       Rn += 1 (ACC and C stay)
-  CF n      RSUB Rn      ACC = Rn - ACC, C = borrow (Rn was < ACC)
-  C3 n      SPLIT Rn     Rn = ACC >> 4, ACC = ACC & 15 (C stays)
-  C9 n      MUL Rn       Rn, ACC = the high and low byte of ACC * Rn (unsigned; C stays)
-  FE        LDA TICK      ACC = the tick counter, 8 bits
-  CC io     STORE io      RAM[R15:R14] = I/O address base+io (0 if the copper may not read it), then
+  C0 v      LDA #v        ACC = v                                      C1 n  LDA Rn
+  C2 v      ADD #v        ACC += v, C = carry out                      C3 n  ADD Rn
+  C4 v      SUB #v        ACC -= v, C = borrow (ACC was < v)           C5 n  SUB Rn
+  C6 v      RSUB #v       ACC = v - ACC, C = borrow (v was < ACC)      C7 n  RSUB Rn
+  C8 io     MOVA io       I/O address base+io <= ACC
+  C9 n      STA Rn        Rn = ACC
+  CA io     STORE io      RAM[R15:R14] = I/O address base+io (0 if the copper may not read it), then
                           R15:R14 += 1; a pointer in $0000-$01FF stops the thread: error
-  CD        LDA (R14)+    ACC = RAM[R15:R14], then R15:R14 += 1 (C stays); the same error
-  C1        LOCK          the slice doesn't end at the instruction budget (until UNLOCK,
-  C2        UNLOCK        or the end of the slice: a WAIT, a stall or STOP ends a lock)"""
+  CB n      INC Rn        Rn += 1 (ACC and C stay)
+  CD n      SPLIT Rn      Rn = ACC >> 4, ACC = ACC & 15 (C stays)
+  CF n      MUL Rn        Rn, ACC = the high and low byte of ACC * Rn (unsigned; C stays)
+  D0        LOCK          the slice doesn't end at the instruction budget (until UNLOCK,
+  D1        UNLOCK        or the end of the slice: a WAIT, a stall or STOP ends a lock)
+  D4        LDA TICK      ACC = the tick counter, 8 bits
+  D5        LDA (R14)+    ACC = RAM[R15:R14], then R15:R14 += 1 (C stays); the same error as STORE
+  F2 lo hi  JZ addr       (ACC = 0)    F3 JNZ    F4 JC    F5 JNC
+  F6 lo hi  LDT addr      ACC = RAM[addr + ACC]
+  F8 lo hi n DJNZ addr,Rn Rn -= 1; jump if Rn != 0
+  FA lo hi n JZ addr,Rn   ACC = Rn; jump if it is 0     FB JNZ addr,Rn
+  FE lo hi n LDT addr,Rn  ACC = RAM[addr + Rn]"""
 
 AREA = {1: 0, 2: 1, 3: 2, 4: 3, 5: 3, 6: 4, 7: 4, 8: 5, 9: 5, 10: 6, 11: 7, 12: 8}
 NPAR = 8                              # start parameters: R0-R7
@@ -55,15 +52,10 @@ def nops(op):
     if op >> 6 == 0: return 1
     if op >> 6 == 1: return 0
     if op >> 6 == 2: return 2
-    if op in (0xC0, 0xC3, 0xC4, 0xC9, 0xCC, 0xCE, 0xCF): return 1
-    if op == 0xC5: return 3
-    if op in (0xC6, 0xC7, 0xCA, 0xCB): return 2
-    if op >> 3 == 0b11100: return 2
-    if op in (0xD8, 0xD9, 0xDA): return 3
-    if 0xF0 <= op <= 0xF7: return 1
-    if 0xF8 <= op <= 0xFC: return 2
-    if op == 0xFD: return 3
-    return 0
+    if op < 0xD0: return 1
+    if op < 0xE0: return 2 if op in (0xD6, 0xD7) else 0    # WAITBIT, WAITCLR
+    if op < 0xF0: return 0 if op & 8 else 2                # KILL, FORK
+    return 3 if op & 8 else 2
 
 
 class Thread:
@@ -184,7 +176,7 @@ class Model:
         ipc = th.pc
         op = self.fetch(th)
         o = [self.fetch(th) for _ in range(nops(op))]
-        if 0xF0 <= op <= 0xFE or 0xD8 <= op <= 0xDA or op in (0xC1, 0xC2, 0xC3, 0xC9, 0xCC, 0xCD, 0xCE, 0xCF): self.ppops += 1
+        if op >= 0xC0 and op >> 4 != 0xE and op not in (0xCC, 0xCE, 0xD2, 0xD3, 0xD6, 0xD7, 0xF0, 0xF1, 0xF7, 0xF9, 0xFC, 0xFD, 0xFF) and op >> 3 != 0b11011: self.ppops += 1
         top = op >> 6
         if top == 0:                                    # MOVE
             self.write((th.base + (op & 63)) & 255, o[0]); self.count(th)
@@ -192,9 +184,9 @@ class Model:
             if self.calling: self.take_over(t)
             th.wait = op & 63; self.ready &= ~bit; self.ramacc += 1
             self.count(th); return 'wait'
-        elif top == 2 or op in (0xC5, 0xC7):            # REF, REFL, CALL
+        elif top == 2 or op in (0xF1, 0xF9):            # REF, REFL, CALL
             target = o[0] | o[1] << 8
-            n = 0 if op == 0xC7 else ((op & 63) + 1 if top == 2 else o[2] + 1)
+            n = 0 if op == 0xF1 else ((op & 63) + 1 if top == 2 else o[2] + 1)
             if th.rem == 1:
                 th.pc = target; th.rem = n
             elif len(th.stack) == 8:
@@ -202,43 +194,43 @@ class Model:
             else:
                 th.stack.append((th.pc, 0 if th.rem == 0 else th.rem - 1)); self.ramacc += 3
                 th.pc = target; th.rem = n
-        elif op == 0xC0:
+        elif op == 0xCC:
             th.base = o[0]; self.count(th)
-        elif op == 0xC1:
+        elif op == 0xD0:
             th.locked = True; self.count(th)
-        elif op == 0xC2:
+        elif op == 0xD1:
             th.locked = False; self.count(th)
-        elif op == 0xC4:                                # WAITL
+        elif op == 0xCE:                                # WAITL
             if self.calling: self.take_over(t)
             th.wait = o[0]; self.ready &= ~bit; self.ramacc += 1
             self.count(th); return 'wait'
-        elif op == 0xC6:
+        elif op == 0xF0:
             th.pc = o[0] | o[1] << 8; self.count(th)
-        elif op == 0xC8:                                # RET
+        elif op == 0xD2:                                # RET
             if not th.stack:
                 self.fail(bit); return 'save'
             th.pc, th.rem = th.stack.pop(); self.ramacc += 3
-        elif op in (0xCA, 0xCB):                        # WAITBIT / WAITCLR
+        elif op in (0xD6, 0xD7):                        # WAITBIT / WAITCLR
             v = self.read((th.base + o[0]) & 255)
-            stall = (v & o[1]) != 0 if op == 0xCA else (v & o[1]) == 0
+            stall = (v & o[1]) != 0 if op == 0xD6 else (v & o[1]) == 0
             if stall:
                 if self.calling: self.take_over(t); self.ready |= bit
                 th.pc = ipc; return 'stall'
             self.count(th)
-        elif op in (0xCC, 0xCD):                        # STORE / LDA (R14)+
-            if op == 0xCC: v = self.read((th.base + o[0]) & 255)
+        elif op in (0xCA, 0xD5):                        # STORE / LDA (R14)+
+            if op == 0xCA: v = self.read((th.base + o[0]) & 255)
             p = th.r[15] << 8 | th.r[14]; self.ramacc += 2
             if p < 0x200:                               # the context area
                 self.fail(bit); return 'save'
-            if op == 0xCC: self.ram[p] = v
+            if op == 0xCA: self.ram[p] = v
             else: th.acc = self.ram[p]
             self.ramacc += 3 if th.r[14] == 0xFF else 2
             p = (p + 1) & 0xFFFF; th.r[14] = p & 255; th.r[15] = p >> 8
             self.count(th)
-        elif op == 0xFF:
+        elif op == 0xD3:
             if self.calling: return 'save'              # a call's end: the thread waits on
             self.running &= ~bit; self.ready &= ~bit; return 'save'
-        elif op >> 3 == 0b11010:
+        elif op >> 3 == 0b11011:
             self.sig |= 1 << (op & 7); self.count(th)
         elif op >> 3 == 0b11100:                        # FORK
             u = op & 7; target = o[0] | o[1] << 8
@@ -252,51 +244,49 @@ class Model:
             self.kill(1 << u)
             if u == t: return 'save'
             self.count(th)
-        elif op == 0xCF:                                # RSUB
-            v = th.r[o[0] & 15]; self.ramacc += 1
-            th.c = v < th.acc; th.acc = (v - th.acc) & 255
-            self.count(th)
-        elif op == 0xC3:                                # SPLIT
+        elif op == 0xCD:                                # SPLIT
             th.r[o[0] & 15] = th.acc >> 4; th.acc &= 15; self.ramacc += 1; self.count(th)
-        elif op == 0xC9:                                # MUL
+        elif op == 0xCF:                                # MUL
             k = o[0] & 15; v = th.acc * th.r[k]
             th.r[k] = v >> 8; th.acc = v & 255; self.ramacc += 2; self.count(th)
-        elif op == 0xCE:                                # INC
+        elif op == 0xCB:                                # INC
             k = o[0] & 15; th.r[k] = (th.r[k] + 1) & 255; self.ramacc += 2; self.count(th)
-        elif op in (0xD8, 0xD9, 0xDA):                  # LDT, JZ, JNZ with Rn
+        elif op in (0xFE, 0xFA, 0xFB):                  # LDT, JZ, JNZ with Rn
             th.acc = th.r[o[2] & 15]; self.ramacc += 1
             a = o[0] | o[1] << 8
-            if op == 0xD8: th.acc = self.ram[(a + th.acc) & 0xFFFF]; self.ramacc += 1
-            elif (th.acc == 0) == (op == 0xD9): th.pc = a
+            if op == 0xFE: th.acc = self.ram[(a + th.acc) & 0xFFFF]; self.ramacc += 1
+            elif (th.acc == 0) == (op == 0xFA): th.pc = a
             self.count(th)
-        elif op == 0xF0:                                # MOVA
+        elif op == 0xC8:                                # MOVA
             self.write((th.base + o[0]) & 255, th.acc); self.count(th)
-        elif op == 0xF1:                                # STA
+        elif op == 0xC9:                                # STA
             th.r[o[0] & 15] = th.acc; self.ramacc += 1; self.count(th)
-        elif 0xF2 <= op <= 0xF7:                        # LDA, ADD, SUB: # or Rn
+        elif op <= 0xC7:                                # LDA, ADD, SUB, RSUB: # or Rn
             if op & 1:
                 v = th.r[o[0] & 15]; self.ramacc += 1
             else:
                 v = o[0]
-            if op <= 0xF3:
+            if op <= 0xC1:
                 th.acc = v
-            elif op <= 0xF5:
+            elif op <= 0xC3:
                 s = th.acc + v; th.c = s > 255; th.acc = s & 255
-            else:
+            elif op <= 0xC5:
                 th.c = th.acc < v; th.acc = (th.acc - v) & 255
+            else:
+                th.c = v < th.acc; th.acc = (v - th.acc) & 255
             self.count(th)
-        elif op == 0xF8:                                # LDT
+        elif op == 0xF6:                                # LDT
             th.acc = self.ram[((o[0] | o[1] << 8) + th.acc) & 0xFFFF]; self.ramacc += 1
             self.count(th)
-        elif 0xF9 <= op <= 0xFC:                        # JZ JNZ JC JNC
+        elif 0xF2 <= op <= 0xF5:                        # JZ JNZ JC JNC
             z = th.acc == 0
-            if (z, not z, th.c, not th.c)[op - 0xF9]: th.pc = o[0] | o[1] << 8
+            if (z, not z, th.c, not th.c)[op - 0xF2]: th.pc = o[0] | o[1] << 8
             self.count(th)
-        elif op == 0xFD:                                # DJNZ
+        elif op == 0xF8:                                # DJNZ
             k = o[2] & 15; th.r[k] = (th.r[k] - 1) & 255; self.ramacc += 2
             if th.r[k]: th.pc = o[0] | o[1] << 8
             self.count(th)
-        elif op == 0xFE:                                # LDA TICK
+        elif op == 0xD4:                                # LDA TICK
             th.acc = self.tcnt; self.count(th)
         else:                                           # reserved
             self.fail(bit); return 'save'
