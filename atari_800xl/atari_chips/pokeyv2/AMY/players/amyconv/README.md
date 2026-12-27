@@ -313,7 +313,7 @@ frame of any tune does, vibrato included, with the events merged or not (`NOMERG
 `copbench.py` can't show this (its latch always reads as free); `latchbench.py` does. After `make`,
 `python3 tests/latchbench.py` runs all nine tunes in full, both ways, and fails if any frame waits (about a
 minute on four cores; `--secs 10` for a quick run). The copper there is a timed model, not the hardware.
-See `sample/copper_pain_points.md`, item 1.
+See `sample/copper_programs.md`, section 1.
 
 The player clears its variables at start, so the same writes come out whatever the loader left in
 memory (checked in py65 with the RAM filled with random bytes). Before, `reqx` (OPTION's
