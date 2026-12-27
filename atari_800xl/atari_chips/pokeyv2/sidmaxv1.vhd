@@ -419,21 +419,13 @@ ARCHITECTURE vhdl OF sidmax IS
 	signal IRQ : std_logic; -- expose via EXT? TODO
 
 	-- adc
-	signal CLK49152 : std_logic;
-
 	signal adc_reg : signed(15 downto 0);
 	signal adc_next : signed(15 downto 0);
 
 	signal adc_use_reg : signed(15 downto 0);
 	signal adc_use_next : signed(15 downto 0);
 
-	signal adc_frozen_reg : signed(15 downto 0);
-	signal adc_frozen_next : signed(15 downto 0);
-	
-	signal sio_noise : signed(15 downto 0);
-
 	signal adc_in_signed : signed(15 downto 0);
-	signal adc_out_signed : signed(15 downto 0);
 	
 	signal adc_enabled : std_logic;
 
@@ -445,8 +437,6 @@ ARCHITECTURE vhdl OF sidmax IS
 
     	signal adc_lvds_pin : std_logic;
     	signal adc_fb_pin : std_logic;
-
-	signal SIO_AUDIO_UNSIGNED : unsigned(15 downto 0);	
 
 	-- copper
 	signal ENABLE_SCANLINE : std_logic_vector(3 downto 0);   -- of each pokey, the first one's is used
@@ -2110,10 +2100,13 @@ D <= BUS_DATA when BUS_OE='1' else (others=>'Z');
 POTX_RESET <= 'Z' when SID_POT_RESET='0' else '0';
 POTY_RESET <= 'Z' when SID_POT_RESET='0' else '0';
 
- -- Simple ADC for EXT_IN
+adc_on : if enable_adc=1 generate 
+
+ -- Sigma delta ADC for EXT_IN. The pokeymax boards with an ADC clock it at 49.152MHz. There is no
+ -- such clock here, so it runs on CLK, for 57K samples a second.
 	sdelta : sigma_delta_adc
 	port map(
-		clk=>CLK49152,
+		clk=>CLK,
 		rst=>not(reset_n),
 
 		adc_lvds_pin => adc_lvds_pin,
@@ -2122,6 +2115,17 @@ POTY_RESET <= 'Z' when SID_POT_RESET='0' else '0';
     		adc_output => adc_output,
     		adc_valid => adc_valid
 	);
+
+	 process(CLK,reset_n)
+	 begin
+	   if (reset_n='0') then
+			adc_reg <= (others=>'0');
+			adc_use_reg <= (others=>'0');
+		elsif (CLK'event and CLK='1') then
+			adc_reg <= adc_next;
+			adc_use_reg <= adc_use_next;
+		end if;
+	 end process;	
 	 
 	 lvds_tx0: lvds_tx
 	 port map(
@@ -2132,9 +2136,11 @@ POTY_RESET <= 'Z' when SID_POT_RESET='0' else '0';
 	 lvds_rx0: lvds_rx
 	 port map(
 	 	data(0) => EXT_IN_P,
-	 	clock => CLK49152,
+	 	clock => CLK,
 	 	q(0) => adc_lvds_pin
 	 );
+
+	adc_in_signed <= adc_reg;
 
 process(adc_reg,adc_output,adc_valid,ADC_VOLUME_REG)
 	variable adc_shrunk : signed(19 downto 0);
@@ -2158,23 +2164,19 @@ end process;
 
 audio_detect_on : if adc_audio_detect=1 generate 
 audio_signal_detector1 : work.audio_signal_detector
-	port map(clk=>CLK49152,reset_n=>reset_n,audio=>adc_in_signed,sample=>adc_valid,volume=>adc_volume_reg,detect_out=>adc_enabled);
+	port map(clk=>CLK,reset_n=>reset_n,audio=>adc_in_signed,sample=>adc_valid,volume=>adc_volume_reg,detect_out=>adc_enabled);
 end generate audio_detect_on;
 
 audio_detect_off : if adc_audio_detect=0 generate 
 	adc_enabled <= '1';
 end generate audio_detect_off;
 
-adc_out_signed <= adc_in_signed;
-
-process(adc_use_reg,adc_frozen_reg,adc_enabled,adc_out_signed)
+process(adc_use_reg,adc_enabled,adc_in_signed)
 begin
-	adc_frozen_next <= adc_frozen_reg;	
-
-	adc_use_next <= adc_frozen_reg;
+	adc_use_next <= adc_use_reg;	
 		
 	if (adc_enabled='1') then
-		adc_frozen_next <= adc_out_signed;
+		adc_use_next <= adc_in_signed;
 	end if;		
 	
 end process;
@@ -2196,6 +2198,13 @@ PORT  MAP
 	SAMPLE_IN => MHZ179_ENABLE,
 	AUDIO_OUT => ADC_FILTERED2
 );
+
+end generate adc_on;
+
+adc_off : if enable_adc=0 generate 
+	ADC_TX_P <= '0';
+	ADC_FILTERED2 <= to_unsigned(32768,16); -- silence
+end generate adc_off;
 
 irq_on : if irq_bit>0 generate 
 	EXT(irq_bit) <= IRQ;
