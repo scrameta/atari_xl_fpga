@@ -48,6 +48,7 @@ Section 6 of the spec shows how the 6502 starts a program.
 
 - **Instructions** can be in upper or lower case. Names are case sensitive.
 - **`#`** means a number for ACC, as on the 6502: `LDA #5` is the number 5 and `LDA R5` a register.
+  `LDA (R14)+` loads the byte that R15:R14 points to, and `(NAME)+` works if `NAME = R14`.
   The other operands are written plain, as in the spec: `MOVE 1, $A8`, `WAITCLR $0B, $F0`, `WAIT 8`.
 - **`NAME = value`** defines a constant, or a name for a register: `PITCH = R0`. Define it
   before its first use. Labels can be used before they are defined.
