@@ -8,7 +8,7 @@ Changes from v0.4, the last spec in the repo:
 
 - **The spec matches `copper.vhdl` v0.7.1 again.** That covers copper++ (`MOVA`, `STA`, `LDA`, `ADD`, `SUB`, `LDT`, the branches, `DJNZ`), `LOCK`/`UNLOCK`, `CPARAM`, freezing outside a lock, the start latch, bus backpressure, and the 512-byte context area.
 - **The context area moved** from `$FE00-$FFFF` to `$0000-$01FF`, the start of sample RAM (section 7), so it is in the same place whatever the size of the RAM, and the rest is one block.
-- **New: `STORE`** reads a hardware register into sample RAM through a pointer in R15:R14. With the SIO receive FIFO, the copper can receive whole SIO transfers into sample RAM (section 9). This replaces copper_store_ext.md.
+- **New: `STORE`** reads an I/O address into sample RAM through a pointer in R15:R14. With the SIO receive FIFO, the copper can receive whole SIO transfers into sample RAM (section 9). This replaces copper_store_ext.md.
 - `CAPABILITY2` bit 3 and `$D222-$D224` now belong to the SIO FIFO (section 6).
 - **New in v0.9: a tick in exact milliseconds,** `CCTRL` bit 3 (section 5). A `CTICKH` write now also restarts the period.
 - **New in v0.10: a call,** `CSTART` bit 7 (section 6). It runs an entry on a waiting thread, which then goes on with its `WAIT`.
@@ -22,10 +22,10 @@ Items marked **[open]** still need a decision. copper_pain_points.md lists what 
 ## 1. Overview
 
 - Programs live in the **64 KiB sample RAM**, shared with sample playback, and are uploaded with RAMADDR/RAMDATAINC.
-- **8 threads.** Each has its own program counter, wait counter, register base, carry and accumulator, 16 thread registers R0–R15, and an 8-entry return stack. One thread per sound channel is a natural use, but any thread can drive any chip.
+- **8 threads.** Each has its own program counter, wait counter, I/O base, carry and accumulator, 16 registers R0–R15, and an 8-entry return stack. One thread per sound channel is a natural use, but any thread can drive any chip.
 - **Thread state is kept in sample RAM**, in a 512-byte context area at `$0000-$01FF` (section 7). While the copper runs, that area belongs to it: load programs and samples from `$0200` up.
 - Threads run on a common **tick**, by default one per video frame, counted from the Atari's own clock, or optionally in exact milliseconds (section 5). On each tick, every running thread whose wait has run out executes instructions until its next `WAIT`.
-- Register accesses go through the same internal register path as CPU accesses, so the copper can drive every chip: the four POKEYs, both SIDs, both PSGs, COVOX and the sample player itself, and AMY.
+- I/O accesses go through the same internal register path as CPU accesses, so the copper can drive every chip: the four POKEYs, both SIDs, both PSGs, COVOX and the sample player itself, and AMY.
 - Builds: only the 10M16 build with 64 KiB sample RAM has the copper so far (`enable_copper`). The copper itself also works with a smaller RAM.
 
 ## 1a. Two ways to use it
@@ -39,16 +39,16 @@ Items marked **[open]** still need a decision. copper_pain_points.md lists what 
 - **Pitch bend or vibrato:** call the thread (`CSTART` bit 7, section 6). The entry writes the pitch and `STOP`s, and the note's program carries on, retriggers included.
 - The program ends with `STOP`, or the CPU stops it with `CKILL`.
 
-Because register accesses are relative to the base, one program serves every channel:
+Because I/O addresses are relative to the base, one program serves every channel:
 - an envelope written with offset 1 (AUDC) plays on POKEY 1 channel 1 with base `$00`, channel 2 with `$02`, and POKEY 2 channel 1 with `$10`;
 - SID voices step by 7 from `$40`;
 - PSG registers sit at `$A0`.
 
 With copper++ the program can also compute pitches and envelopes from its parameters and tables, so a generic note engine needs only its tables per instrument.
 
-## 2. Register space
+## 2. I/O space
 
-The copper addresses the `$D2xx` page by its low byte, with the same addresses as the 6502 and the full map (`$D200` POKEY 1 ... `$D2C0` AMY). An instruction names a hardware register by an offset, `hw`: `MOVE`, `MOVA`, `WAITBIT`, `WAITCLR` and `STORE` all access `$D200 + base + hw`, where `base` is the thread's 8-bit register base. The sum wraps within the page. The base can point anywhere in it, so `MOVE`, whose `hw` is only 0–63, still reaches every register. The rules below apply to the resulting address, for reads and writes alike.
+The copper addresses the `$D2xx` page by its low byte, with the same addresses as the 6502 and the full map (`$D200` POKEY 1 ... `$D2C0` AMY). To the copper these are **I/O addresses**, as with a CPU that has separate I/O instructions, and only `MOVE`, `MOVA`, `WAITBIT`, `WAITCLR` and `STORE` use them. The instruction has an offset, `io`, and accesses I/O address `base + io`, which the 6502 sees at `$D200 + base + io`. `base` is the thread's 8-bit I/O base. The sum wraps within the page. The base can point anywhere in it, so `MOVE`, whose `io` is only 0–63, still reaches every address. The rules below apply to the resulting address, for reads and writes alike.
 
 The copper's decode doesn't depend on the CPU's view:
 
@@ -57,7 +57,7 @@ The copper's decode doesn't depend on the CPU's view:
 - **Absent or restricted chips.** An access to an area whose chip is missing from the build, or turned off in RESTRICT, is dropped: a write does nothing and a read gives 0. The CPU sees POKEY 1's shadows there, but passing copper writes on to POKEY 1 would let a SID tune scribble over POKEY 1 on a machine without a SID.
 - `$D2D0-$D2FF` (reserved) are dropped.
 
-Everything else is reachable, including all of POKEY 1: its audio, and its I/O (SEROUT, SKCTL, IRQEN, STIMER, SKRES, POTGO, SERIN, IRQST, SKSTAT), so the copper can also run SIO (section 9).
+Everything else is reachable, including all of POKEY 1: its audio, and its serial port, interrupts and the rest (SEROUT, SKCTL, IRQEN, STIMER, SKRES, POTGO, SERIN, IRQST, SKSTAT), so the copper can also run SIO (section 9).
 
 **Backpressure.** A device can hold the bus ack, and the copper waits for it. A write to AMY's command registers (`$D2C0-$D2C3`) waits while AMY's write FIFO is full, so it is never dropped and needs no `WAITBIT` first.
 
@@ -71,33 +71,33 @@ The first byte is the opcode. The three most common instructions keep a 6-bit va
 
 | Top two bits | Instruction | Low 6 bits |
 |---|---|---|
-| `00` | `MOVE` | the hardware register, `hw` |
+| `00` | `MOVE` | the I/O address, `io` |
 | `01` | `WAIT` | ticks − 1 |
 | `10` | `REF` | instruction count − 1 |
 | `11` | all the others | which one |
 
 The `11` codes have no further system. `SIGNAL`, `FORK` and `KILL` have a signal or thread number in the low 3 bits, and most of the arithmetic is at `$F0` and up, but later instructions took whatever codes were free.
 
-**Two kinds of register** appear as operands, and they have nothing to do with each other:
+**I/O addresses and registers** are separate things, and an operand is one or the other:
 
-| | `hw` | `Rn` |
+| | `io` | `Rn` |
 |---|---|---|
-| What | a **hardware register**: POKEY, SID, PSG, AMY and so on | a **thread register**, one of the thread's own R0–R15 |
-| Where | at `$D200 + base + hw` (section 2) | in the thread's part of the context area (section 7) |
+| What | an **I/O address**: a register of POKEY, SID, PSG, AMY and so on | a **register**: one of the thread's own R0–R15 |
+| Where | at `$D200 + base + io` (section 2) | in the thread's part of the context area (section 7) |
 | Range | 0–63 in `MOVE`, 0–255 in the others | 0–15, the low 4 bits of the operand byte `nn` |
-| Register base | is added | plays no part |
+| I/O base | is added | plays no part |
 | Shared | by all threads, and the 6502 | no: an instruction can't name another thread's |
 
-In the encodings, `hh` is the byte with `hw`, and `lo hi` a 16-bit sample RAM address.
+In the encodings, `ii` is the byte with `io`, and `lo hi` a 16-bit sample RAM address.
 
 ### 3.1 Moves, waits and flow
 
 | Encoding | Bytes | Instruction | Meaning |
 |---|---|---|---|
-| `00hhhhhh vv` | 2 | `MOVE hw, v` | Write `v` to hardware register `base + hw` (hw = 0–63) |
+| `00iiiiii vv` | 2 | `MOVE io, v` | `IO[base + io] = v` (io = 0–63) |
 | `01nnnnnn` | 1 | `WAIT n` | Wait `n` ticks (1–64; the field holds `n−1`) |
 | `10nnnnnn lo hi` | 3 | `REF addr, n` | Execute the `n` instructions (1–64; field `n−1`) at `addr`, then continue after the `REF` |
-| `11000000 nn` | 2 | `BASE n` | Set this thread's register base to `n` |
+| `11000000 nn` | 2 | `BASE n` | Set this thread's I/O base to `n` |
 | `11000001` | 1 | `LOCK` | The slice no longer ends at the budget, nor at a freeze (section 4) |
 | `11000010` | 1 | `UNLOCK` | Ends `LOCK` |
 | `11000100 nn` | 2 | `WAITL n` | Wait `n` ticks (1–256; field `n−1`) |
@@ -105,20 +105,20 @@ In the encodings, `hh` is the byte with `hw`, and `lo hi` a 16-bit sample RAM ad
 | `11000110 lo hi` | 3 | `JUMP addr` | Continue at `addr` |
 | `11000111 lo hi` | 3 | `CALL addr` | Push the return address; continue at `addr` until `RET` |
 | `11001000` | 1 | `RET` | Return from `CALL` |
-| `1100101p hh mm` | 3 | `WAITBIT hw, m` (p=0) / `WAITCLR hw, m` (p=1) | Stall while `(reg & m) != 0` (p=0) or `== 0` (p=1) |
-| `11001100 hh` | 2 | `STORE hw` | `RAM[R15:R14] <= reg`, then `R15:R14 += 1` (section 3.3) |
+| `1100101p ii mm` | 3 | `WAITBIT io, m` (p=0) / `WAITCLR io, m` (p=1) | Stall while `(IO[base + io] & m) != 0` (p=0) or `== 0` (p=1) |
+| `11001100 ii` | 2 | `STORE io` | `RAM[R15:R14] = IO[base + io]`, then `R15:R14 += 1` (section 3.3) |
 | `11010sss` | 1 | `SIGNAL s` | Set signal flag `s` (0–7); IRQ if enabled (section 6) |
 | `11100ttt lo hi` | 3 | `FORK t, addr` | Start thread `t` at `addr` with this thread's base (restarts it if running) |
 | `11101ttt` | 1 | `KILL t` | Stop thread `t` |
 | `11111111` | 1 | `STOP` | Stop this thread |
 
-`reg` means hardware register `base + hw`, after the rules of section 2.
+`IO[...]` is a read or write of that I/O address, after the rules of section 2.
 
 ### 3.2 copper++: accumulator, registers, tables, branches
 
 | Encoding | Bytes | Instruction | Meaning |
 |---|---|---|---|
-| `11110000 hh` | 2 | `MOVA hw` | Write ACC to hardware register `base + hw` |
+| `11110000 ii` | 2 | `MOVA io` | `IO[base + io] = ACC` |
 | `11110001 nn` | 2 | `STA Rn` | `Rn = ACC` |
 | `11110010 xx` | 2 | `LDA #x` | `ACC = x` |
 | `11110011 nn` | 2 | `LDA Rn` | `ACC = Rn` |
@@ -148,12 +148,12 @@ In the encodings, `hh` is the byte with `hw`, and `lo hi` a 16-bit sample RAM ad
 
 ### 3.3 The pointer: `STORE` and `LDA (R14)+`
 
-`STORE hw` reads hardware register `base + hw` and writes the byte to sample RAM at R15:R14 (R14 the low byte). `LDA (R14)+` loads ACC from sample RAM at R15:R14, and leaves C alone. Both then increment R15:R14 as a 16-bit pointer, wrapping at `$FFFF`.
+`STORE io` reads I/O address `base + io` and writes the byte to sample RAM at R15:R14 (R14 the low byte). `LDA (R14)+` loads ACC from sample RAM at R15:R14, and leaves C alone. Both then increment R15:R14 as a 16-bit pointer, wrapping at `$FFFF`.
 
-- **The pointer** is two ordinary thread registers, so it needs no new per-thread state. Programs set it with `LDA #lo / STA R14 / LDA #hi / STA R15`, and read it back the same way. There is one pointer per thread: to read one block while writing another, swap it.
+- **The pointer** is two ordinary registers, so it needs no new per-thread state. Programs set it with `LDA #lo / STA R14 / LDA #hi / STA R15`, and read it back the same way. There is one pointer per thread: to read one block while writing another, swap it.
 - **A pointer inside the context area** (`$0000-$01FF`) stops the thread with its error flag set; nothing is written, and ACC and the pointer stay. A runaway `STORE` can't overwrite other threads' state. A pointer that wraps past `$FFFF`, or was never set and is still 0, stops the thread the same way. Program memory is not protected.
 - **A read the copper may not make** (section 2): `STORE` stores 0. There is then no bus access, so no read side effect.
-- **Buffers and long tables.** `LDA (R14)+` then `MOVA hw` plays a buffer out to a register, such as SEROUT, and a table read in order can be longer than `LDT`'s 256 bytes.
+- **Buffers and long tables.** `LDA (R14)+` then `MOVA io` plays a buffer out to an I/O address, such as SEROUT, and a table read in order can be longer than `LDT`'s 256 bytes.
 - **Cost,** uncontended: `STORE` takes 2 fetches, 1 chip read, 2 `Rn` reads, 1 data write, 1 `Rn` write (2 when R14 wraps), plus one clock for the address, about 26 clocks (0.45 µs). `LDA (R14)+` has 1 fetch and no chip read, about 20 clocks (0.35 µs).
 
 **SIO's checksum** is a second pass over the block:
@@ -214,7 +214,7 @@ There are no timeouts: a `WAITBIT` on a bit that never changes stalls its thread
 - **`LOCK`** lets a slice run past the budget and past a freeze, until `UNLOCK`. A `WAIT` or a stall still ends the slice, and with it the lock. Use it to keep a multi-register sequence together; it isn't needed for AMY flow control, which the bus handles (section 2).
 - **On a tick,** the wait counter of every waiting thread is counted down: one read and maybe one write of its context byte. A thread whose counter was already 0 becomes ready.
 - **Sample RAM.** The copper takes the RAM in every clock nobody else needs it: no CPU access, no sample DMA, no ADPCM fetch. An access takes 3 clocks.
-- **Register bus.** A register access takes a free cycle of the internal register bus. The 6502 has priority, and its bus cycles are about 560 ns apart. A chip access costs 2 clocks more than a RAM access.
+- **Register bus.** An I/O access takes a free cycle of the internal register bus. The 6502 has priority, and its bus cycles are about 560 ns apart. A chip access costs 2 clocks more than a RAM access.
 - **Typical costs,** uncontended: `MOVE` about 10 clocks, an `Rn` operand 3 more, `STORE` about 26, `LDA (R14)+` about 20. A context switch saves and loads 6 bytes. A busy tick of a few hundred instructions takes well under a millisecond.
 
 ## 5. Tick
@@ -245,7 +245,7 @@ Ten registers at the free end of the SAMPLE block:
 | `$D29A` | `CSIG` | mask: clear those signal flags | signal flags |
 | `$D29B` | `CTICKL` | tick period in scanlines, or ms with `MS` set; low byte (taken on the `CTICKH` write) | — |
 | `$D29C` | `CTICKH` | high byte; the new period starts on this write | — |
-| `$D29D` | `CBASE` | register base for `CSTART` | — |
+| `$D29D` | `CBASE` | I/O base for `CSTART` | — |
 | `$D29E` | `CPARAM` | the next start parameter: R0, R1, … R7 of the started thread (at most 8; more are ignored) | — |
 
 - **Persistence:** `CADDR` and `CBASE` keep their values, so starting the same program again needs only `CSTART`. The `CPARAM` count resets at each `CSTART` and at `STOPALL`.
@@ -296,7 +296,7 @@ The first 512 bytes of sample RAM, `$0000-$01FF`, hold 64 bytes per thread (thre
 |---|---|
 | 0–1 | PC |
 | 2 | wait: ticks left − 1 (the thread is ready when a tick finds it 0) |
-| 3 | register base |
+| 3 | I/O base |
 | 4 | bits 3–0 stack depth, bit 4 count bit 8, bit 5 carry, bit 6 running, bit 7 error |
 | 5 | count bits 7–0: instructions left at this level (0 = unlimited) |
 | 6 | ACC |
@@ -393,7 +393,7 @@ The next ones went through GHDL's Verilog output, which gives other totals, so v
   - 40 `STORE`s across a page boundary, then the checksum loop of section 3.3 over them, with the final pointer checked;
   - `LDA (R14)+` keeping C, and the byte going out with `MOVA`;
   - the context-area error for both, also for a pointer that wraps past `$FFFF`;
-  - a protected register storing 0;
+  - a protected I/O address storing 0;
   - the clocks that both instructions and the checksum loop take.
 - `tb_sio_fifo/tb_copper_call.vhd` tests the call: a program with state in its stack, `REF` count, base, ACC and C makes the same writes in the same ticks with calls as without, at each clock around a tick. It also covers freezing, stopped threads, entries that take over, `FORK`s and starts of other threads during a call, and `CKILL`. `test_call.py` runs the same programs in the model.
 - `tb_sio_fifo/tb_copper_tick.vhd` tests the tick periods and `LDA TICK`.
