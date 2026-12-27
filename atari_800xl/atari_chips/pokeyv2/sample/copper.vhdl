@@ -48,8 +48,9 @@
 -- waiting thread stays in the latch while run is 0. An entry that WAITs, stalls or
 -- FORKs its own thread takes the thread over, as an ordinary start does.
 --
--- Instructions (first byte; operands follow):
---   00rrrrrr v        MOVE r,v      register base+r <= v
+-- Instructions (first byte; operands follow). hw is a hardware register's offset from the
+-- thread's base, in the $D2xx page; Rn is one of the thread's own registers, R0-R15:
+--   00hhhhhh v        MOVE hw,v     hardware register base+hw <= v
 --   01nnnnnn          WAIT n+1      ticks
 --   10nnnnnn lo hi    REF addr,n+1  execute n+1 instructions at addr, then go on
 --   11000000 b        BASE b
@@ -60,8 +61,8 @@
 --   11000110 lo hi    JUMP addr
 --   11000111 lo hi    CALL addr     (until RET)
 --   11001000          RET
---   1100101p r m      WAITBIT/WAITCLR: stall while (reg & m) /= 0 (p=0) or = 0 (p=1)
---   11001100 r        STORE r       RAM[R15:R14] <= register base+r, then R15:R14 += 1
+--   1100101p hw m     WAITBIT/WAITCLR: stall while (reg & m) /= 0 (p=0) or = 0 (p=1)
+--   11001100 hw       STORE hw      RAM[R15:R14] <= hardware register base+hw, then R15:R14 += 1
 --   11001101          LDA (R14)+    ACC = RAM[R15:R14], then R15:R14 += 1 (C stays)
 --                     Either stops the thread with its error flag if the pointer is in the
 --                     context area.
@@ -70,7 +71,7 @@
 --   11010sss          SIGNAL s
 --   11100ttt lo hi    FORK t,addr   (with this thread's base)
 --   11101ttt          KILL t
---   11110000 r        MOVA r        register base+r <= ACC
+--   11110000 hw       MOVA hw       hardware register base+hw <= ACC
 --   11110001 n        STA Rn
 --   1111001i x        LDA           ACC = x (i=0: #x, i=1: Rx)
 --   1111010i x        ADD           ACC += x, C = carry
@@ -288,7 +289,7 @@ architecture vhdl of copper is
   function nops_of(op : std_logic_vector(7 downto 0)) return unsigned is
   begin
     case op(7 downto 6) is
-      when "00" => return "01";                                    -- MOVE r,v
+      when "00" => return "01";                                    -- MOVE hw,v
       when "01" => return "00";                                    -- WAIT
       when "10" => return "10";                                    -- REF lo hi
       when others =>
@@ -302,7 +303,7 @@ architecture vhdl of copper is
           when x"C0" | x"C4" => return "01";                       -- BASE, WAITL
           when x"C5" => return "11";                               -- REFL lo hi n
           when x"C6" | x"C7" | x"CA" | x"CB" => return "10";       -- JUMP, CALL, WAITBIT/CLR
-          when x"CC" | x"CE" | x"CF" => return "01";               -- STORE r; INC, RSUB Rn
+          when x"CC" | x"CE" | x"CF" => return "01";               -- STORE hw; INC, RSUB Rn
           when x"D8" | x"D9" | x"DA" => return "11";               -- LDT, JZ, JNZ lo hi n
           when others =>
             if op(7 downto 3) = "11100" then return "10"; end if;  -- FORK lo hi
