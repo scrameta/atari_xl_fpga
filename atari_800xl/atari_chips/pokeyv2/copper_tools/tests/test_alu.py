@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_alu.py - the copper model's arithmetic: ADD, SUB, RSUB, INC, and LDT, JZ and JNZ with
+"""test_alu.py - the copper model's arithmetic: ADD, SUB, RSUB, INC, SPLIT, and LDT, JZ and JNZ with
 a register, with every pair of operands. tb_sio_fifo/tb_copper_alu.vhd tests the same in the VHDL."""
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -34,6 +34,14 @@ def test_inc():
     for v in range(256):
         th, _ = step(code, 0x55, True, (0, v))
         assert (th.r[1], th.acc, th.c) == (v + 1 & 255, 0x55, True)
+
+
+def test_split():
+    code = assemble(text='SPLIT R1').code
+    for v in range(256):
+        for c in (False, True):
+            th, _ = step(code, v, c, (0x55, 0x55))
+            assert (th.r[:2], th.acc, th.c) == ([0x55, v >> 4], v & 15, c)
 
 
 def test_register_operand():

@@ -5,7 +5,7 @@
 -- RAM on a common tick, so music, sound effects and I/O sequences cost the
 -- 6502 nothing per frame; with the copper++ instructions (an accumulator, 16
 -- registers per thread, tables and branches) it also runs note engines for
--- any chip from a few parameters per note. See copper_spec.md (v0.12).
+-- any chip from a few parameters per note. See copper_spec.md (v0.13).
 --
 -- Host registers (cpu_addr is the sample engine's ADDR, $D280 + 0..31; the
 -- copper's are 21..30 = $D295-$D29E, shown here as $D295 + 0..9):
@@ -67,6 +67,7 @@
 --                     context area.
 --   11001110 n        INC Rn        Rn += 1 (ACC and C stay)
 --   11001111 n        RSUB Rn       ACC = Rn - ACC, C = borrow
+--   11000011 n        SPLIT Rn      Rn = ACC / 16, ACC = ACC mod 16 (C stays)
 --   11010sss          SIGNAL s
 --   11100ttt lo hi    FORK t,addr   (with this thread's base)
 --   11101ttt          KILL t
@@ -300,6 +301,7 @@ architecture vhdl of copper is
         end if;
         case op is
           when x"C0" | x"C4" => return "01";                       -- BASE, WAITL
+          when x"C3" => return "01";                               -- SPLIT Rn
           when x"C5" => return "11";                               -- REFL lo hi n
           when x"C6" | x"C7" | x"CA" | x"CB" => return "10";       -- JUMP, CALL, WAITBIT/CLR
           when x"CC" | x"CE" | x"CF" => return "01";               -- STORE r; INC, RSUB Rn
@@ -868,6 +870,10 @@ begin
               if op_reg(2) = '0' then acc_next <= alu_x;
               else acc_next <= alu_s(8 downto 1); c_next <= alu_c; end if;
             end if;
+          elsif op_reg = x"C3" then                             -- SPLIT: the high nibble to Rn, the low one to ACC
+            wv_next <= "0000" & std_logic_vector(acc_reg(7 downto 4));
+            acc_next <= "0000" & acc_reg(3 downto 0);
+            state_next <= st_regw;
           elsif op_reg = x"D8" or op_reg = x"D9" or op_reg = x"DA" then  -- LDT, JZ, JNZ with Rn: read it first
             state_next <= st_reg;
           elsif op_reg = x"CE" or op_reg = x"CF" then           -- INC, RSUB
@@ -985,7 +991,7 @@ begin
             end if;
           end if;
 
-        when st_regw =>                                         -- STA, DJNZ, INC: write the register
+        when st_regw =>                                         -- STA, DJNZ, INC, SPLIT: write the register
           if rack_reg = '1' then
             if op_reg(4 downto 3) = "11" and wv_reg /= x"00" then pc_next <= target; end if;
             state_next <= st_next;
