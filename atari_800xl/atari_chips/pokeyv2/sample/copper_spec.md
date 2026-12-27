@@ -401,6 +401,8 @@ The next ones went through GHDL's Verilog output, which gives other totals, so v
 | with `SPLIT` | 1477 | 380 |
 | with `MUL` (v0.13), and one 9-bit embedded multiplier | 1513 | 380 |
 
+Quartus, the whole `full_quad` build with `SPLIT` and `MUL`: 15,254 of 15,840 LEs, against 15,326 in the build before. The combinational functions went up by 28, the registers by 1 and the 9-bit multipliers from 55 to 56; the fitter packed the rest better.
+
 - No M9K: all thread state is in sample RAM.
 - Yosys maps muxes and state machines less tightly than Quartus, so these are upper bounds; the Quartus fitter report for the `full_quad` build is the real figure.
 - v0.4's estimate of 410–590 LEs was for the copper before copper++.
