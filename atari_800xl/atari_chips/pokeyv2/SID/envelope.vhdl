@@ -70,15 +70,20 @@ ARCHITECTURE vhdl OF SID_envelope IS
 		adrmux => (others=>'0'));
 	type env_ring is array(0 to 2) of env_state;
 	signal env_reg : env_ring;
-	signal env_next : env_state;
-	-- attack, decay and release work 3 ENABLEs late, sustain 2: 3 voices of each
-	type delay9 is array(0 to 8) of std_logic_vector(3 downto 0);
-	type delay6 is array(0 to 5) of std_logic_vector(3 downto 0);
-	signal attack_reg : delay9;
-	signal decay_reg : delay9;
-	signal release_reg : delay9;
-	signal sustain_reg : delay6;
+	signal env_next : env_ring;
+	signal env_stepped : env_state;                    -- the head, after its step
 BEGIN
+	-- register
+	process(CLK, RESET_N)
+	begin
+		if (RESET_N='0') then
+			env_reg <= (others=>env_init);
+		elsif (CLK'event and CLK='1') then
+			env_reg <= env_next;
+		end if;
+	end process;
+
+	-- next state - the voice at the head
 	--VALUE  	ATTACK RATE	DECAY/RELEASE RATE
 	--	Time/Cycle	Time/Cycle
 	--- ------------------------------------------
@@ -102,7 +107,7 @@ BEGIN
 	--ref1: https://www.codebase64.org/doku.php?id=base:classic_hard-restart_and_about_adsr_in_generally
 	--ref2: https://sourceforge.net/p/sidplay-residfp/wiki/SID%20internals%20-%20Envelope%20Overview/
 	-- up:linear, down: exponential approx
-	process(env_reg, TAPMATCH, GATE, attack_reg, decay_reg, release_reg, sustain_reg)
+	process(env_reg, TAPMATCH, GATE, ATTACK, DECAY, RELEASE_IN, SUSTAIN)
 		variable e : env_state;
 		variable n : env_state;
 		variable exptap : std_logic_vector(2 downto 0);
@@ -133,7 +138,7 @@ BEGIN
 			end if;
 		when state_decay =>
 			n.adrmux := "01";
-			if (e.envelope <= unsigned(std_logic_vector'(sustain_reg(5)&sustain_reg(5)))) then
+			if (e.envelope <= unsigned(std_logic_vector'(SUSTAIN&SUSTAIN))) then
 				hold_counter := '1';
 			end if;
 			if (gatedel='0') then
@@ -154,11 +159,11 @@ BEGIN
 		-- which rate
 		case e.adrmux is
 		when "00" =>
-			n.tapkey := attack_reg(8);
+			n.tapkey := ATTACK;
 		when "01" =>
-			n.tapkey := decay_reg(8);
+			n.tapkey := DECAY;
 		when "10" =>
-			n.tapkey := release_reg(8);
+			n.tapkey := RELEASE_IN;
 		when others =>
 			n.tapkey := (others=>'0');
 		end case;
@@ -245,37 +250,23 @@ BEGIN
 			end if;
 		end if;
 
-		env_next <= n;
+		env_stepped <= n;
 	end process;
 
-	process(CLK, RESET_N)
+	-- next state - the ring
+	process(env_reg, env_stepped, STEP)
 	begin
-		if (RESET_N='0') then
-			env_reg <= (others=>env_init);
-			attack_reg <= (others=>(others=>'0'));
-			decay_reg <= (others=>(others=>'0'));
-			release_reg <= (others=>(others=>'0'));
-			sustain_reg <= (others=>(others=>'0'));
-		elsif (CLK'event and CLK='1') then
-			if (STEP='1') then
-				env_reg(0) <= env_reg(1);
-				env_reg(1) <= env_reg(2);
-				env_reg(2) <= env_next;
+		env_next <= env_reg;
 
-				attack_reg(0) <= ATTACK;
-				attack_reg(1 to 8) <= attack_reg(0 to 7);
-				decay_reg(0) <= DECAY;
-				decay_reg(1 to 8) <= decay_reg(0 to 7);
-				sustain_reg(0) <= SUSTAIN;
-				sustain_reg(1 to 5) <= sustain_reg(0 to 4);
-				release_reg(0) <= RELEASE_IN;
-				release_reg(1 to 8) <= release_reg(0 to 7);
-			end if;
+		if (STEP='1') then
+			env_next(0) <= env_reg(1);
+			env_next(1) <= env_reg(2);
+			env_next(2) <= env_stepped;
 		end if;
 	end process;
 
 	-- output
-	ENVELOPE_NEXT <= std_logic_vector(env_next.envelope);
+	ENVELOPE_NEXT <= std_logic_vector(env_stepped.envelope);
 	DELAY_LFSR <= env_reg(0).delay_lfsr;
 	TAPKEY <= env_reg(0).tapkey;
 

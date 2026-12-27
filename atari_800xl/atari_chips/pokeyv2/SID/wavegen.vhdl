@@ -56,33 +56,56 @@ ARCHITECTURE vhdl OF SID_wavegen IS
 	-- the oscillator before its step, and whether that was over the pulse width: 3 slots later, in the wave pass
 	type bits13_ring is array(0 to 2) of std_logic_vector(12 downto 0);
 	signal osc_old_reg : bits13_ring;
+	signal osc_old_next : bits13_ring;
 	signal osc_old : std_logic_vector(11 downto 0);
 	signal osc_over_pw : std_logic;
 
 	-- waves
 	type lfsr_type is array(0 to 2) of std_logic_vector(22 downto 0);
 	signal lfsr_reg : lfsr_type;
-	signal lfsr_step : std_logic_vector(2 downto 0);
+	signal lfsr_next : lfsr_type;
 	type bits3_type is array(0 to 2) of std_logic_vector(3 downto 0);
 	signal selects : bits3_type;
 	signal lfsr_head : std_logic_vector(7 downto 0);
 	type wave_type is array(0 to 2) of std_logic_vector(11 downto 0);
 	signal wave_reg : wave_type;
 	signal wave_head : std_logic_vector(11 downto 0);
-	signal wave_next : std_logic_vector(11 downto 0);
-	signal wave_write : std_logic_vector(2 downto 0);
+	signal wave_next : wave_type;
+	signal wave_new : std_logic_vector(11 downto 0);
 	type count10_ring is array(0 to 2) of unsigned(9 downto 0);
 	signal fade_reg : count10_ring;                    -- no wave selected: fades to zero over 2 seconds
-	signal fade_next : unsigned(9 downto 0);
+	signal fade_next : count10_ring;
 	signal pulse_reg : std_logic_vector(2 downto 0);
+	signal pulse_next : std_logic_vector(2 downto 0);
 	signal pulse_head : std_logic;
 	signal combined : std_logic;
 	signal no_wave : std_logic;
 	signal changed : std_logic;
 	signal needed_reg : std_logic_vector(2 downto 0);
+	signal needed_next : std_logic_vector(2 downto 0);
 	signal rom_pulse : std_logic;
 	signal rom_write : std_logic;
 BEGIN
+	-- register
+	process(CLK, RESET_N)
+	begin
+		if (RESET_N='0') then
+			osc_old_reg <= (others=>(others=>'0'));
+			lfsr_reg <= (others=>(others=>'1'));
+			wave_reg <= (others=>(others=>'0'));
+			fade_reg <= (others=>(others=>'0'));
+			pulse_reg <= (others=>'0');
+			needed_reg <= (others=>'0');
+		elsif (CLK'event and CLK='1') then
+			osc_old_reg <= osc_old_next;
+			lfsr_reg <= lfsr_next;
+			wave_reg <= wave_next;
+			fade_reg <= fade_next;
+			pulse_reg <= pulse_next;
+			needed_reg <= needed_next;
+		end if;
+	end process;
+
 	selects(0) <= WAVESELECT_A;
 	selects(1) <= WAVESELECT_B;
 	selects(2) <= WAVESELECT_C;
@@ -91,16 +114,14 @@ BEGIN
 	-- pulse comparator
 	osc_over_pw <= '1' when unsigned(OSC_IN) > unsigned(PULSE_WIDTH_IN) else '0';
 
-	process(CLK, RESET_N)
+	process(osc_old_reg, osc_over_pw, OSC_IN, STEP)
 	begin
-		if (RESET_N='0') then
-			osc_old_reg <= (others=>(others=>'0'));
-		elsif (CLK'event and CLK='1') then
-			if (STEP='1') then
-				osc_old_reg(0) <= osc_over_pw & OSC_IN;
-				osc_old_reg(1) <= osc_old_reg(0);
-				osc_old_reg(2) <= osc_old_reg(1);
-			end if;
+		osc_old_next <= osc_old_reg;
+
+		if (STEP='1') then
+			osc_old_next(0) <= osc_over_pw & OSC_IN;
+			osc_old_next(1) <= osc_old_reg(0);
+			osc_old_next(2) <= osc_old_reg(1);
 		end if;
 	end process;
 	osc_old <= osc_old_reg(2)(11 downto 0);
@@ -112,23 +133,26 @@ BEGIN
 	--outputs:  20, 18, 14, 11, 9, 5, 2 and 0
 	--updated on bit 19 0->1 transition, two ENABLEs later
 	--ref(decap):https://sourceforge.net/p/sidplay-residfp/wiki/SID%20internals%20-%20Noise%20Generator/
-	noise : for v in 0 to 2 generate
-		lfsr_step(v) <= TEST_CHANGING(v) or (STEP_OSC and (LFSR_ENABLE or TEST)) when unsigned(VOICE)=v else
-			TEST_CHANGING(v);
+	process(lfsr_reg, selects, TEST_CHANGING, TEST_NEXT, STEP_OSC, LFSR_ENABLE, TEST, VOICE)
+		variable lfsr_step : std_logic;
+		variable noise_and_others : std_logic;
+	begin
+		lfsr_next <= lfsr_reg;
 
-		process(CLK, RESET_N)
-		begin
-			if (RESET_N='0') then
-				lfsr_reg(v) <= (others=>'1');
-			elsif (CLK'event and CLK='1') then
-				if (lfsr_step(v)='1') then
-					lfsr_reg(v) <= lfsr_reg(v)(21 downto 0) &
-						((TEST_NEXT(v) or (lfsr_reg(v)(22) xor lfsr_reg(v)(17))) and
-						 not(or_reduce(selects(v)(2 downto 0)) and selects(v)(3)));
-				end if;
+		for v in 0 to 2 loop
+			lfsr_step := TEST_CHANGING(v);
+			if (unsigned(VOICE)=v) then
+				lfsr_step := TEST_CHANGING(v) or (STEP_OSC and (LFSR_ENABLE or TEST));
 			end if;
-		end process;
-	end generate;
+
+			if (lfsr_step='1') then
+				noise_and_others := or_reduce(selects(v)(2 downto 0)) and selects(v)(3);
+
+				lfsr_next(v)(0) <= (TEST_NEXT(v) or (lfsr_reg(v)(22) xor lfsr_reg(v)(17))) and not(noise_and_others);
+				lfsr_next(v)(22 downto 1) <= lfsr_reg(v)(21 downto 0);
+			end if;
+		end loop;
+	end process;
 
 	process(VOICE, lfsr_reg, wave_reg)
 		variable l : std_logic_vector(22 downto 0);
@@ -209,53 +233,54 @@ BEGIN
 			end loop;
 		end if;
 
-		wave_next <= w;
+		wave_new <= w;
 	end process;
 
-	process(fade_reg, no_wave)
+	process(fade_reg, no_wave, STEP_WAVE)
 		variable inc : unsigned(9 downto 0);
 	begin
+		fade_next <= fade_reg;
+
 		inc := (others=>'0');
 		inc(0) := no_wave;
-		fade_next <= ((fade_reg(0)(9) and not(no_wave)) & fade_reg(0)(8 downto 0)) + inc;
+
+		if (STEP_WAVE='1') then
+			fade_next(0) <= fade_reg(1);
+			fade_next(1) <= fade_reg(2);
+			fade_next(2) <= ((fade_reg(0)(9) and not(no_wave)) & fade_reg(0)(8 downto 0)) + inc;
+		end if;
 	end process;
 
-	wavewrite : for v in 0 to 2 generate
-		wave_write(v) <= rom_write when (WAVE_DATA_READY='1' and unsigned(WAVE_DATA_VOICE)=v) else
-			STEP_WAVE and not(combined) and (not(no_wave) or fade_reg(0)(9)) when (WAVE_DATA_READY='0' and unsigned(VOICE)=v) else
-			'0';
-
-		process(CLK, RESET_N)
-		begin
-			if (RESET_N='0') then
-				wave_reg(v) <= (others=>'0');
-				pulse_reg(v) <= '0';
-				needed_reg(v) <= '0';
-			elsif (CLK'event and CLK='1') then
-				if (wave_write(v)='1') then
-					wave_reg(v) <= wave_next;
-				end if;
-				if (STEP_WAVE='1' and unsigned(VOICE)=v) then
-					pulse_reg(v) <= pulse_head;
-					needed_reg(v) <= combined and (needed_reg(v) or changed);
-				elsif (WAVE_DATA_READY='1' and unsigned(WAVE_DATA_VOICE)=v) then
-					needed_reg(v) <= '0';
-				end if;
-			end if;
-		end process;
-	end generate;
-
-	process(CLK, RESET_N)
+	process(wave_reg, wave_new, combined, no_wave, fade_reg, rom_write, STEP_WAVE, VOICE, WAVE_DATA_READY, WAVE_DATA_VOICE)
 	begin
-		if (RESET_N='0') then
-			fade_reg <= (others=>(others=>'0'));
-		elsif (CLK'event and CLK='1') then
-			if (STEP_WAVE='1') then
-				fade_reg(0) <= fade_reg(1);
-				fade_reg(1) <= fade_reg(2);
-				fade_reg(2) <= fade_next;
+		wave_next <= wave_reg;
+
+		for v in 0 to 2 loop
+			if (WAVE_DATA_READY='1') then
+				if (unsigned(WAVE_DATA_VOICE)=v and rom_write='1') then
+					wave_next(v) <= wave_new;
+				end if;
+			elsif (unsigned(VOICE)=v) then
+				if (STEP_WAVE='1' and combined='0' and (no_wave='0' or fade_reg(0)(9)='1')) then
+					wave_next(v) <= wave_new;
+				end if;
 			end if;
-		end if;
+		end loop;
+	end process;
+
+	process(pulse_reg, needed_reg, pulse_head, combined, changed, STEP_WAVE, VOICE, WAVE_DATA_READY, WAVE_DATA_VOICE)
+	begin
+		pulse_next <= pulse_reg;
+		needed_next <= needed_reg;
+
+		for v in 0 to 2 loop
+			if (STEP_WAVE='1' and unsigned(VOICE)=v) then
+				pulse_next(v) <= pulse_head;
+				needed_next(v) <= combined and (needed_reg(v) or changed);
+			elsif (WAVE_DATA_READY='1' and unsigned(WAVE_DATA_VOICE)=v) then
+				needed_next(v) <= '0';
+			end if;
+		end loop;
 	end process;
 
 	-- the voice that combined wave data is for

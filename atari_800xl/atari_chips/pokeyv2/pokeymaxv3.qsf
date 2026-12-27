@@ -208,6 +208,7 @@ set_global_assignment -name VHDL_FILE PSG/volume_profile.vhdl
 set_global_assignment -name VHDL_FILE SID/top.vhdl
 set_global_assignment -name VHDL_FILE SID/oscillator.vhdl
 set_global_assignment -name VHDL_FILE SID/wavegen.vhdl
+set_global_assignment -name VHDL_FILE SID/envelope_params.vhdl
 set_global_assignment -name VHDL_FILE SID/envelope.vhdl
 set_global_assignment -name VHDL_FILE SID/envelope_tapmatch.vhdl
 set_global_assignment -name VHDL_FILE SID/voices.vhdl
