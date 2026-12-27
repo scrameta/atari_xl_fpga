@@ -17,7 +17,8 @@ LIBRARY work;
 ENTITY SID_top IS 
 	GENERIC
 	(
-		wave_base: std_logic_vector(16 downto 0)
+		wave_base: std_logic_vector(16 downto 0);
+		paddles : integer := 1 -- 0: no paddles on POT_X/POT_Y, the pot registers read $FF
 	);
 	PORT
 	(
@@ -226,8 +227,8 @@ BEGIN
 			vol_reg <= (others=>'0');
 			statevariable_f_dirty_reg <= '1';
 			statevariable_q_dirty_reg <= '1';
-			potx_reg <= (others=>'0');
-			poty_reg <= (others=>'0');
+			potx_reg <= (others=>'1');
+			poty_reg <= (others=>'1');
 			potread_x_reg <= '0';
 			potread_y_reg <= '0';
 			potcount_reg <= (others=>'0');
@@ -720,6 +721,13 @@ decode_addr1 : entity work.complete_address_decoder
 			end if;
 		end if;
 
+		if (paddles=0) then
+			potx_next <= (others=>'1');
+			poty_next <= (others=>'1');
+			potread_x_next <= '0';
+			potread_y_next <= '0';
+			potcount_next <= (others=>'0');
+		end if;
 	end process;
 
 	-- ext audio
