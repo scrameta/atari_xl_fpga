@@ -207,6 +207,9 @@ ARCHITECTURE vhdl OF pokeymax IS
 	SIGNAL PSG_WRITE_ENABLE : STD_LOGIC_VECTOR(1 downto 0);	
 
 	SIGNAL SAMPLE_WRITE_ENABLE : STD_LOGIC;	
+	SIGNAL SAMPLE_READ_ENABLE : STD_LOGIC;     -- a 6502 read
+	SIGNAL SAMPLE_READ_STEPPED : STD_LOGIC;    -- a read of RAMDATAINC made the last step of its address
+	SIGNAL SAMPLE_STEP_BACK : STD_LOGIC;       -- undo that step, before a 6502 write to RAMDATAINC
 	SIGNAL CONFIG_WRITE_ENABLE : STD_LOGIC;	
 	
 	-- DATA OUTS
@@ -872,7 +875,12 @@ bus_adapt : entity work.slave_timing_6502
 -- The sample RAM takes no access while it finishes a write (SAMPLE_RAM_BUSY), and a copper write can
 -- start in the clock before a 6502 access. So a 6502 access to RAMDATA or RAMDATAINC ($D286/$D287)
 -- waits until it is done: 1 clock, or up to 8 for a page in the RAMs' ninth bits.
-CPU_WAIT <= SAMPLE_RAM_BUSY and RESTRICT_CAPABILITY_REG(4) when enable_sample=1 and CPU_ADDR_IN(7 downto 1)="1000011" else '0';
+-- A 6502 write to RAMDATAINC after a read of it waits 1 clock too, while the read's step of the
+-- address is undone (sample/top.vhdl).
+CPU_WAIT <= (SAMPLE_RAM_BUSY or (SAMPLE_READ_STEPPED and CPU_ADDR_IN(0) and not(CPU_WRITE_N))) and RESTRICT_CAPABILITY_REG(4)
+	when enable_sample=1 and CPU_ADDR_IN(7 downto 1)="1000011" else '0';
+SAMPLE_STEP_BACK <= (CPU_BUS_REQUEST or CPU_PENDING_REG) and SAMPLE_READ_STEPPED and not(CPU_WRITE_N) and RESTRICT_CAPABILITY_REG(4)
+	when enable_sample=1 and CPU_ADDR_IN(7 downto 0)="10000111" else '0';
 CPU_REQUEST <= (CPU_BUS_REQUEST or CPU_PENDING_REG) and not(CPU_WAIT);
 
 COPPER_CYCLE <= COPPER_REQUEST and not(CPU_REQUEST) and not(CPU_AFTER_REG) and
@@ -1460,6 +1468,7 @@ end generate covox_off;
 
 -- no sample engine, no copper: keep the shared register-bus arbiter's copper input defined
 copper_bus_off : if enable_sample=0 generate
+	SAMPLE_READ_STEPPED <= '0';
 	COPPER_REQUEST <= '0';
 	COPPER_ADDR <= (others=>'0');
 	COPPER_WRITE_ENABLE <= '0';
@@ -1502,6 +1511,7 @@ sample_on : if enable_sample=1 generate
 		REQUEST => REQUEST,
 	
 		WRITE_ENABLE => SAMPLE_WRITE_ENABLE,
+		READ_ENABLE => SAMPLE_READ_ENABLE,
 		ADDR => ADDR_IN(4 downto 0),
 		DI => WRITE_DATA(7 downto 0),
 		DO => SAMPLE_DO,
@@ -1519,6 +1529,8 @@ sample_on : if enable_sample=1 generate
 		RAM_DATA => SAMPLE_RAM_READ_DATA,
 		RAM_BUSY => SAMPLE_RAM_BUSY,
 		RAM_WRITE_DATA => SAMPLE_RAM_WRITE_DATA,
+		RAM_READ_STEPPED => SAMPLE_READ_STEPPED,
+		RAM_STEP_BACK => SAMPLE_STEP_BACK,
 
 		COPPER_AREA_EN =>  COPPER_AREA_EN, -- chips present and not restricted
 		COPPER_VISIBLE => RESTRICT2_REG,   -- RESTRICT2 bit 0: the copper's registers
@@ -1688,6 +1700,7 @@ begin
 	SID_READ_ENABLE <= (others=>'0');
 	PSG_WRITE_ENABLE <= (others=>'0');
 	SAMPLE_WRITE_ENABLE <= '0';
+	SAMPLE_READ_ENABLE <= '0';
 	CONFIG_WRITE_ENABLE <= '0';
 	enable_region :='0';
 	
@@ -1723,6 +1736,7 @@ begin
 			enable_region := RESTRICT_CAPABILITY_REG(4);
 			DO_MUX <= SAMPLE_DO;								
 			SAMPLE_WRITE_ENABLE <= writereq_s;			
+			SAMPLE_READ_ENABLE <= readreq_s and not(COPPER_CYCLE);
 		when "1010" =>
 			enable_region := RESTRICT_CAPABILITY_REG(3);
 			DO_MUX <= PSG_DO(0);

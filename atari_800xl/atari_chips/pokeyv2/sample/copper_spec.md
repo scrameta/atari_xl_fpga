@@ -63,7 +63,7 @@ Everything else is reachable, including all of POKEY 1: its audio, and its seria
 
 **Backpressure.** A device can hold the bus ack, and the copper waits for it. A write to AMY's command registers (`$D2C0-$D2C3`) waits while AMY's write FIFO is full, so it is never dropped and needs no `WAITBIT` first.
 
-**Reads with side effects.** A copper read is a real read. A `STORE` of SERIN (`$0D`) with the SIO FIFO active removes a byte, which is how receiving works (section 9). Don't point `WAITBIT` at SERIN; wait on `LEVEL` (`$0B`) instead.
+**Reads with side effects.** A copper read is a real read. A `STORE` of SERIN (`$0D`) with the SIO FIFO active removes a byte, which is how receiving works (section 9). Don't point `WAITBIT` at SERIN; wait on `LEVEL` (`$0B`) instead. The exception is RAMDATAINC (`$87`): only the 6502's reads step RAMADDR. A copper read of RAMDATA or RAMDATAINC gives an undefined value; use `LDA (R14)+`.
 
 **Ownership.** A multi-register sequence must not be interleaved with CPU writes to the same registers. Examples are an AMY command (A, B, C, then the command) and a sample channel set-up (CHANSEL, then SAMADDR...). Each chip, or each function of POKEY 1, is driven either by the CPU or by the copper at any one time. This is a software rule; the hardware doesn't enforce it. `LOCK` keeps a sequence together against other threads (section 4), and freezing gives the CPU a clean point to take a chip over (section 6).
 
