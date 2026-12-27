@@ -91,7 +91,7 @@ ENTITY pokeymax IS
 		ACLK : OUT STD_LOGIC;
 		BCLK : INOUT STD_LOGIC;
 		SID : IN STD_LOGIC;
-		CS0_N : IN STD_LOGIC;
+		CS0_N : IN STD_LOGIC; -- not on v1 (a virtual pin there, and cs0_bit => 0)
 		CS1 : IN STD_LOGIC;
 
 		AUD : OUT STD_LOGIC_VECTOR(4 DOWNTO 1);
@@ -111,7 +111,7 @@ ENTITY pokeymax IS
 
 	        -- V2-V3
 		PADDLE : IN STD_LOGIC_VECTOR((7*paddle_comp) DOWNTO (1-paddle_comp));
-		POTRESET_N : OUT STD_LOGIC;
+		POTRESET_N : OUT STD_LOGIC; -- not on v1 (a virtual pin there)
 
 		IOX_RST : OUT STD_LOGIC;
 		IOX_INT : IN STD_LOGIC;
@@ -2544,6 +2544,8 @@ iox_on : if enable_iox=1 generate
 		error=>i2c0_error,
 
 		int=>iox_int,
+
+		pot_reset=>potreset, -- v1 resets the pots through the io expander
 
 		keyboard_scan=>keyboard_scan,
 		keyboard_scan_update=>keyboard_scan_update,

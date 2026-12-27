@@ -89,6 +89,10 @@ set_location_assignment PIN_N12 -to IOX_SCL
 set_location_assignment PIN_G9 -to CLK_SLOW
 set_location_assignment PIN_H8 -to CLK_OUT
 
+# In pokeymax.vhd, but not on this board: keep them off the real pins
+set_instance_assignment -name VIRTUAL_PIN ON -to CS0_N
+set_instance_assignment -name VIRTUAL_PIN ON -to POTRESET_N
+
 set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to IOX_RST
 set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to IOX_INT
 set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to IOX_SDA
