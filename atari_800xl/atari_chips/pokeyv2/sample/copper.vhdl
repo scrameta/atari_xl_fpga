@@ -68,6 +68,7 @@
 --   11001110 n        INC Rn        Rn += 1 (ACC and C stay)
 --   11001111 n        RSUB Rn       ACC = Rn - ACC, C = borrow
 --   11000011 n        SPLIT Rn      Rn = ACC / 16, ACC = ACC mod 16 (C stays)
+--   11001001 n        MUL Rn        Rn = high byte of ACC * Rn, ACC = low byte (unsigned; C stays)
 --   11010sss          SIGNAL s
 --   11100ttt lo hi    FORK t,addr   (with this thread's base)
 --   11101ttt          KILL t
@@ -166,7 +167,7 @@ end entity;
 architecture vhdl of copper is
   type state_t is (st_idle, st_init, st_par, st_tick, st_tickw, st_load, st_fetch, st_opnd, st_exec,
                    st_chk, st_bus, st_busr, st_reg, st_regw, st_tab, st_waitw, st_push, st_pop, st_next,
-                   st_after, st_save,
+                   st_after, st_save, st_mul,
                    st_sp, st_sw, st_spw);   -- STORE, LDA (R14)+: read the pointer, move the byte, write the pointer
   signal state_reg, state_next : state_t := st_idle;
 
@@ -253,6 +254,7 @@ architecture vhdl of copper is
   signal alu_inv  : std_logic;                     -- ... 1 to subtract: carry in 1, and C is a borrow, the inverted carry
   signal alu_s    : unsigned(9 downto 0);          -- ... carry out, sum, and the carry in's bit
   signal alu_c    : std_logic;
+  signal prod_reg : unsigned(15 downto 0) := (others => '0');       -- MUL: ACC * Rn
   signal target   : unsigned(15 downto 0);         -- REF/JUMP/CALL/FORK/LDT/branch address
   signal refn     : unsigned(8 downto 0);          -- REF/REFL count, 0 for CALL
   signal outer    : unsigned(7 downto 0);          -- push: the outer level's count after this instruction
@@ -301,7 +303,7 @@ architecture vhdl of copper is
         end if;
         case op is
           when x"C0" | x"C4" => return "01";                       -- BASE, WAITL
-          when x"C3" => return "01";                               -- SPLIT Rn
+          when x"C3" | x"C9" => return "01";                       -- SPLIT, MUL Rn
           when x"C5" => return "11";                               -- REFL lo hi n
           when x"C6" | x"C7" | x"CA" | x"CB" => return "10";       -- JUMP, CALL, WAITBIT/CLR
           when x"CC" | x"CE" | x"CF" => return "01";               -- STORE r; INC, RSUB Rn
@@ -432,6 +434,15 @@ begin
         if state_reg = st_bus and bus_ack = '1' then brd_reg <= bus_rdata;
         elsif state_reg = st_chk and acc_ok_reg = '0' then brd_reg <= (others => '0');   -- STORE: not allowed, stores 0
         end if;
+      end if;
+    end process;
+
+    -- MUL: ACC * Rn. Free-running and without a reset, so that the register can be the DSP block's own.
+    -- st_mul takes the product, a clock after st_reg has had Rn in rdat_reg
+    process (clk)
+    begin
+      if rising_edge(clk) then
+        prod_reg <= acc_reg * unsigned(rdat_reg);
       end if;
     end process;
 
@@ -604,7 +615,7 @@ begin
              endsl_reg, acc_reg, c_reg, lock_reg, call_reg, op_reg, o1_reg, o2_reg, o3_reg, oi_reg, idx_reg,
              tt_reg, wv_reg, iret_reg, nops, acc_ok_reg, brd_reg, target, refn, is_wr, is_store, ptr_inc, st_rest,
              st_c_reg, st_call, src_reg, restart, cpu_we, ca, cpu_di, sig_clear,
-             alu_x, alu_s, alu_c, rack_reg, rdat_reg, bus_ack)
+             alu_x, alu_s, alu_c, prod_reg, rack_reg, rdat_reg, bus_ack)
       variable period : unsigned(15 downto 0);
       variable pick   : integer;
       variable t      : integer;
@@ -876,7 +887,7 @@ begin
             state_next <= st_regw;
           elsif op_reg = x"D8" or op_reg = x"D9" or op_reg = x"DA" then  -- LDT, JZ, JNZ with Rn: read it first
             state_next <= st_reg;
-          elsif op_reg = x"CE" or op_reg = x"CF" then           -- INC, RSUB
+          elsif op_reg = x"CE" or op_reg = x"CF" or op_reg = x"C9" then  -- INC, RSUB, MUL
             state_next <= st_reg;
           elsif op_reg = x"FE" then                             -- LDA TICK
             acc_next <= tcnt_reg;
@@ -980,6 +991,8 @@ begin
               acc_next <= alu_x;                                -- the instruction without it ($F8-$FA)
               op_next(5) <= '1';
               state_next <= st_exec;
+            elsif op_reg(5 downto 2) = "0010" then              -- MUL: the product is there in a clock
+              state_next <= st_mul;
             elsif op_reg(3) = '1' and op_reg(1 downto 0) /= "11" then   -- DJNZ, INC
               d := (others => not op_reg(1)); d(0) := '1';      -- - 1, + 1
               wv_next <= std_logic_vector(x + d);
@@ -991,7 +1004,12 @@ begin
             end if;
           end if;
 
-        when st_regw =>                                         -- STA, DJNZ, INC, SPLIT: write the register
+        when st_mul =>                                          -- MUL: the high byte to Rn, the low one to ACC
+          acc_next <= prod_reg(7 downto 0);
+          wv_next <= std_logic_vector(prod_reg(15 downto 8));
+          state_next <= st_regw;
+
+        when st_regw =>                                         -- STA, DJNZ, INC, SPLIT, MUL: write the register
           if rack_reg = '1' then
             if op_reg(4 downto 3) = "11" and wv_reg /= x"00" then pc_next <= target; end if;
             state_next <= st_next;

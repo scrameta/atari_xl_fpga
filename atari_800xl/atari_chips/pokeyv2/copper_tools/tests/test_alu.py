@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_alu.py - the copper model's arithmetic: ADD, SUB, RSUB, INC, SPLIT, and LDT, JZ and JNZ with
+"""test_alu.py - the copper model's arithmetic: ADD, SUB, RSUB, INC, SPLIT, MUL, and LDT, JZ and JNZ with
 a register, with every pair of operands. tb_sio_fifo/tb_copper_alu.vhd tests the same in the VHDL."""
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -42,6 +42,36 @@ def test_split():
         for c in (False, True):
             th, _ = step(code, v, c, (0x55, 0x55))
             assert (th.r[:2], th.acc, th.c) == ([0x55, v >> 4], v & 15, c)
+
+
+def test_mul():
+    code = assemble(text='MUL R1').code; ram = bytearray(65536)
+    for a in range(256):
+        for b in range(256):
+            th, _ = step(code, a, bool(a ^ b & 1), (0x55, b), ram)
+            assert (th.r[0], th.r[1] << 8 | th.acc, th.c) == (0x55, a * b, bool(a ^ b & 1))
+
+
+def test_mul16():
+    """copper_spec.md section 3.2: R1:R0 = R3:R2 * ACC / 256"""
+    code = assemble(text='''
+        STA  R0
+        STA  R1
+        LDA  R2
+        MUL  R0
+        LDA  R3
+        MUL  R1
+        ADD  R0
+        STA  R0
+        JNC  done
+        INC  R1
+done:   STOP''').code
+    ram = bytearray(65536); ram[0x200:0x200 + len(code)] = code
+    for v in list(range(0, 65536, 251)) + [255, 256, 65535]:
+        for a in (0, 1, 2, 127, 128, 255):
+            m = Model(ram); th = m.th[0]; th.pc = 0x200; th.acc = a; th.r[2:4] = v & 255, v >> 8
+            while m.one(0, th) == 'go': pass
+            assert th.r[1] << 8 | th.r[0] == v * a >> 8, (v, a)
 
 
 def test_register_operand():

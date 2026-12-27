@@ -1,4 +1,4 @@
--- GHDL testbench for the copper's arithmetic: ADD, SUB (#x and Rn), RSUB, INC, DJNZ, SPLIT, and
+-- GHDL testbench for the copper's arithmetic: ADD, SUB (#x and Rn), RSUB, INC, DJNZ, SPLIT, MUL, and
 -- LDT, JZ and JNZ with a register (copper_spec.md section 3.2). One program runs with many operands; its
 -- register writes give each result and carry, and are checked against the values worked out here. The RAM
 -- answers after 0 to 3 extra clocks.
@@ -226,10 +226,9 @@ begin
     a := 9; b := 3; c := 0; run(16#1400#); want(0, 3); compare("4");
 
     report "5. the opcodes still reserved stop the thread with an error";
-    for i in 16#D8# to 16#E1# loop
+    for i in 16#D8# to 16#E0# loop
       case i is
-        when 16#E0# => v := 16#C9#;
-        when 16#E1# => v := 16#D8#;                    -- the last: not an error
+        when 16#E0# => v := 16#D8#;                    -- the last: not an error
         when others => v := i;
       end case;
       pc := 16#1500#; e(v); e(4, 16#15#); e(0); e(0, 1);  -- LDT, JZ, JNZ $1504,R0; MOVE 0,1; STOP
@@ -250,6 +249,19 @@ begin
       run(16#1600#);
       want(0, a mod 16); want(1, a / 16); want(2, a); if c = 0 then want(3, 3); end if;
       compare("6: " & integer'image(i));
+    end loop;
+
+    report "7. MUL: the high byte in Rn, the low one in ACC; C and the other registers stay";
+    -- LDA #0; SUB R2; LDA R0; MUL R1; MOVA 0; LDA R1; MOVA 1; LDA R0; MOVA 2; JC +2; MOVE 3,3; STOP
+    pc := 16#1700#;
+    e(16#F2#, 0); e(16#F7#, 2); e(16#F3#, 0); e(16#C9#, 1); e(16#F0#, 0); e(16#F3#, 1); e(16#F0#, 1);
+    e(16#F3#, 0); e(16#F0#, 2); e_addr(16#FB#, pc + 5); e(3, 3); e(16#FF#);
+    for i in 0 to 2063 loop
+      if i < 64 then a := EDGE(i / 8); b := EDGE(i mod 8); c := i mod 2;
+      else seed := (seed * 1229 + 7) mod 131071; a := seed mod 256; b := seed / 256 mod 256; c := seed / 65536; end if;
+      run(16#1700#);
+      want(0, a * b); want(1, a * b / 256); want(2, a); if c = 0 then want(3, 3); end if;
+      compare("7: a " & integer'image(a) & " b " & integer'image(b));
     end loop;
 
     if errors = 0 then report "ALL PASSED"; else report integer'image(errors) & " FAILURES" severity failure; end if;
