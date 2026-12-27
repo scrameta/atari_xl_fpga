@@ -15,7 +15,7 @@ The three AMY players (drum machine, AMY Music Box, amyconv) share one generic c
 - **Source:** `AMY/players/note_engine/src/amycop.cop`, with comments. It is the example to start from. `AMY/players/README.md` describes the players and how to build them.
 - **Address:** it loads at `$E000-$EFFF` in sample RAM. That is only where its source puts it (`STUBS` in `amycop.cop`).
 - **RAM:** because of that address, the players need the 64 KiB sample RAM, and check for it. The copper itself doesn't need it.
-- **Threads:** thread *v* plays AMY voice *v*, with the register base at `$C0`.
+- **Threads:** thread *v* plays AMY voice *v*, with the I/O base at `$C0`.
 - **Tick:** 1 ms (`CTICK` = 1 with `CCTRL` bit 3).
 - **Vibrato** is a call (`CSTART` bit 7). `AMY/players/note_engine/tests/test_vib.py` tests it.
 - **The start latch:** in practice the 6502 never waits for it (copper_pain_points.md item 1).
