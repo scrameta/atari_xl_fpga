@@ -146,7 +146,6 @@ foreach my $variant (sort keys %variants)
 	`cp atari800core*.sdc $dir`;
 	`mkdir $dir/common`;
 	`mkdir $dir/common/a8core`;
-	`mkdir $dir/common/a8core/sid8580`;
 	`mkdir $dir/common/components`;
 	`mkdir $dir/common/zpu`;
 	`mkdir $dir/svideo`;
@@ -155,13 +154,12 @@ foreach my $variant (sort keys %variants)
 	`cp ../common/rtl/components/usbhostslave/trunk/RTL/*/*.v ./$dir/common/components/usbhostslave`;
 	`cp ../common/rtl/a8core/* ./$dir/common/a8core`;
 	`cp -r ../common/rtl/pokeymax ./$dir/common`;
-	`rm -r ./$dir/common/pokeymax/tb_* ./$dir/common/pokeymax/AMY/amy1_core_flat.vhd ./$dir/common/pokeymax/AMY/amy1_dpram_sim.vhd`;
+	`rm -r ./$dir/common/pokeymax/tb_* ./$dir/common/pokeymax/SID/investigation ./$dir/common/pokeymax/AMY/amy1_core_flat.vhd ./$dir/common/pokeymax/AMY/amy1_dpram_sim.vhd`;
 	`rm ./$dir/common/a8core/atari800core_helloworld.vhd`;
 	`rm ./$dir/common/a8core/atari800nx_core_simple_sdram.vhd`;
 	`rm ./$dir/common/a8core/atari800xl.vhd`;
 	`rm ./$dir/common/a8core/internalromram_fast.vhd`;
 	`rm ./$dir/common/a8core/internalromram_simple.vhd`;
-	`cp ../common/rtl/a8core/sid8580/* ./$dir/common/a8core/sid8580/`;
 	`cp -r ../common/rtl/components/* ./$dir/common/components`;
 	`mv ./$dir/common/components/*cycloneV/* ./$dir/common/components/`;
 	`cp ../common/rtl/zpu/* ./$dir/common/zpu`;
@@ -174,7 +172,7 @@ foreach my $variant (sort keys %variants)
 
 	my $fpga = $variants{$variant}->{"fpga"};
 	
- 	`../makeqsf ../atari800core_eclaireXL$postfix.qsf ./hdmi ./svideo ./common/a8core ./common/pokeymax ./common/pokeymax/*/ ./common/a8core/sid8580 ./common/components ./common/zpu ./common/components/usbhostslave`;
+ 	`../makeqsf ../atari800core_eclaireXL$postfix.qsf ./hdmi ./svideo ./common/a8core ./common/pokeymax ./common/pokeymax/*/ ./common/components ./common/zpu ./common/components/usbhostslave`;
 
 	`echo set_global_assignment -name DEVICE $fpga >> atari800core_eclaireXL$postfix.qsf`;
 
