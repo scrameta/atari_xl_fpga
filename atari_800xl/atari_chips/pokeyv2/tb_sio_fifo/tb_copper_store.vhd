@@ -1,5 +1,5 @@
 -- GHDL testbench for the copper's STORE and LDA (R14)+ (copper_spec.md v0.12, section 3.3)
---   ghdl -a --std=08 -frelaxed sample/copper.vhdl tb_copper_store.vhd
+--   ghdl -a --std=08 -frelaxed sample/copper_*.vhdl sample/copper.vhdl tb_copper_store.vhd
 --   ghdl --elab-run --std=08 -frelaxed tb_copper_store
 -- A behavioural sample RAM and register bus; reads of $0D return the next byte of a
 -- pattern, as SERIN does with the FIFO.

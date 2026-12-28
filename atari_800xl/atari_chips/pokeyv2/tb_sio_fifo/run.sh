@@ -6,7 +6,7 @@ mkdir -p $W
 A="ghdl -a --std=08 -frelaxed --workdir=$W"
 $A complete_address_decoder.vhdl synchronizer.vhdl delay_line.vhdl latch_delay_line.vhdl \
    wide_delay_line.vhdl syncreset_enable_divider.vhd enable_divider.vhdl pokey/pokey_*.vhdl \
-   pokey/pokey.vhdl sample/copper.vhdl tb_sio_fifo/tb_sio_fifo.vhd tb_sio_fifo/tb_copper_store.vhd \
+   pokey/pokey.vhdl sample/copper_{alu,bus,host,threads,tick}.vhdl sample/copper.vhdl tb_sio_fifo/tb_sio_fifo.vhd tb_sio_fifo/tb_copper_store.vhd \
    tb_sio_fifo/tb_copper_tick.vhd tb_sio_fifo/tb_copper_ckill.vhd tb_sio_fifo/tb_copper_call.vhd \
    tb_sio_fifo/tb_copper_alu.vhd
 # the sample engine; GHDL wants an "others" in adpcm.vhdl's case, Quartus doesn't

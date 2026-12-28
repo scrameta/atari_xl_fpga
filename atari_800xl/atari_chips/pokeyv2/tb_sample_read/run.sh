@@ -16,7 +16,7 @@ ghdl -a -Wno-hide -Wno-binding $O complete_address_decoder.vhdl synchronizer.vhd
    ps2_to_atari800.vhdl PSG/freqdiv.vhdl PSG/envelope.vhdl PSG/noise.vhdl PSG/mixer.vhdl PSG/volume.vhdl \
    PSG/volume_profile.vhdl PSG/top.vhdl SID/{oscillator,wavegen,envelope_params,envelope_tapmatch,envelope,voices,amplitudeModulator}.vhdl \
    SID/{preFilterSum,filter,f_distortion,f_distortion_mux,postFilterSum,top}.vhdl AMY/amy1_pkg.vhd AMY/amy1_mem_pkg.vhd \
-   sample/channel.vhdl sample/copper.vhdl $W/src/adpcm.vhdl sample/top.vhdl covox/top.vhdl
+   sample/channel.vhdl sample/copper_{alu,bus,host,threads,tick}.vhdl sample/copper.vhdl $W/src/adpcm.vhdl sample/top.vhdl covox/top.vhdl
 # not in the test's build: their entities, empty
 for f in fir_filter.vhdl i2c_master.vhd audio_signal_detector.vhd AMY/amy1_top.vhd; do
   e=$(basename ${f%.*})

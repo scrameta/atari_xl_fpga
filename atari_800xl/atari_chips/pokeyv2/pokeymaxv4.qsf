@@ -368,6 +368,11 @@ set_global_assignment -name VHDL_FILE AMY/amy1.vhd
 set_global_assignment -name VHDL_FILE sample/channel.vhdl
 set_global_assignment -name VHDL_FILE sample/adpcm.vhdl
 set_global_assignment -name VHDL_FILE sample/top.vhdl
+set_global_assignment -name VHDL_FILE sample/copper_alu.vhdl
+set_global_assignment -name VHDL_FILE sample/copper_bus.vhdl
+set_global_assignment -name VHDL_FILE sample/copper_host.vhdl
+set_global_assignment -name VHDL_FILE sample/copper_threads.vhdl
+set_global_assignment -name VHDL_FILE sample/copper_tick.vhdl
 set_global_assignment -name VHDL_FILE sample/copper.vhdl
 set_global_assignment -name VHDL_FILE covox/top.vhdl
 set_global_assignment -name SYSTEMVERILOG_FILE sigma_delta/sigma_delta_adc.sv
