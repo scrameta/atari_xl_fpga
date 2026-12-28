@@ -25,7 +25,8 @@ unsigned char col2()
 #define CORE_DIVIDE 2
 #define CORE_RESTRICT 3
 #define CORE_PHI 4
-#define CORE_MAX 4
+#define CORE_ADC 5
+#define CORE_MAX 5
 
 #define CORE_GTIA 101
 #define CORE_OUTPUT 100
@@ -36,6 +37,9 @@ unsigned char col2()
 #define SID_MAX 3
 
 #define SID_TYPE 100
+
+// lines of the SID section with a setting for each SID
+#define SID_TWO_COLS(line) ((line)==SID_TYPE2 || (line)==SID_EXT)
 
 #define PRESS_UP 145		
 #define PRESS_DOWN 17
@@ -77,6 +81,8 @@ unsigned char col2()
 #define SID_TYPE2 100
 #define SID_AUTO 101
 #define SID_EXT 102
+
+#define SID_TWO_COLS(line) ((line)==SID_TYPE)
 
 #define PRESS_UP '-'
 #define PRESS_DOWN '='
@@ -410,13 +416,13 @@ void renderLine(unsigned long * flash1, unsigned long * flash2, unsigned char mo
             revers(activeLine==CORE_PHI);
             cprintf("PHI2->1MHz    : %s",((val&32)==32) ? "PAL (5/9)" : "NTSC (4/7)");
     	break;
-#ifndef SIDMAX
 	case CORE_ADC:
             revers(activeLine==CORE_ADC);
             val = ((*flash1)>>20)&0x3;
 	    if (val == 3) val = 4;
             cprintf("ADC volume    : %dx",val);
 	break;
+#ifndef SIDMAX
 	case CORE_SIO_DATA:
             revers(activeLine==CORE_SIO_DATA);
             val = ((*flash1)>>22)&0x3;
@@ -760,12 +766,12 @@ void changeValue(unsigned long * flash1, unsigned long * flash2, unsigned char m
 	    mask = 3;
 	    max = 3;
     	    break;
+#ifndef SIDMAX
         case CORE_SIO_DATA:
     	    shift = 22;
 	    mask = 3;
 	    max = 3;
     	    break;
-#ifndef SIDMAX
         case CORE_SIO_FIFO:
     	    shift = 6; // 0=on, 1=off
     	    break;
@@ -1327,6 +1333,9 @@ int main (void)
 	    (((unsigned long)config[0]));
     flash2 =
 	    (((unsigned long) config[9])<<24) |
+#ifdef SIDMAX
+	    (((unsigned long) config[8])<<16) | // SID ext and detect
+#endif
 	    (((unsigned long) config[7])<<8) |
 	    ((unsigned long) config[6]);
 
@@ -1369,7 +1378,7 @@ int main (void)
 		break;
         case PRESS_RIGHT:
 		col =col+1;
-    		if (mode==4 && line==SID_TYPE)
+    		if (mode==MODE_SID && SID_TWO_COLS(line))
 		{
 			if (col>1)
 				col =1;

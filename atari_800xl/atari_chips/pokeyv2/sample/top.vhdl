@@ -26,7 +26,7 @@ ENTITY sample_top IS
 		RESET_N : in std_logic;
 
 		ENABLE : in std_logic;  -- end of cycle
-		ENABLE_SCANLINE : in std_logic;  -- one cycle per scanline (PHI2/114)
+		ENABLE_SCANLINE : in std_logic := '0';  -- one cycle per scanline (PHI2/114)
 		REQUEST : in std_logic; -- read request, provide data next cycle
 		
 		WRITE_ENABLE : in std_logic;
@@ -41,8 +41,8 @@ ENTITY sample_top IS
 
 		AUDIO_IN0 : in signed(15 downto 0);
 		AUDIO_IN1 : in signed(15 downto 0);
-		AUDIO_IN2 : in signed(15 downto 0);
-		AUDIO_IN3 : in signed(15 downto 0);
+		AUDIO_IN2 : in signed(15 downto 0) := (others=>'0');
+		AUDIO_IN3 : in signed(15 downto 0) := (others=>'0');
 
 		RAM_ADDR : out std_logic_vector(15 downto 0);
 		RAM_WRITE_ENABLE : out std_logic;
@@ -58,10 +58,10 @@ ENTITY sample_top IS
 		COPPER_AREA_EN : in std_logic_vector(8 downto 0) := (others=>'1'); -- chips present and not restricted
 		COPPER_VISIBLE : in std_logic := '1';                 -- RESTRICT2 bit 0: 0 hides the copper's registers
 		INTBUS_REQUEST : out std_logic;                       -- held until INTBUS_ACK
-		INTBUS_ACK : in std_logic;                            -- one cycle; read data valid with it
+		INTBUS_ACK : in std_logic := '0';                            -- one cycle; read data valid with it
 		INTBUS_ADDR : out std_logic_vector(7 downto 0);       -- $D2xx low byte, full map (never config)
 		INTBUS_WRITE_ENABLE : out std_logic;
-		INTBUS_DI : in std_logic_vector(7 downto 0);          -- read data (WAITBIT)
+		INTBUS_DI : in std_logic_vector(7 downto 0) := (others=>'0');          -- read data (WAITBIT)
 		INTBUS_WRITE_DATA : out std_logic_vector(7 downto 0);
 
 		ADPCM_STEP_ADDR : out std_logic_vector(6 downto 0);
