@@ -733,6 +733,9 @@ BEGIN
 		if (request='1') then
 			ram_addr <= ram_cpu_addr_reg;
 			adpcm_data_ready_next <= '0';
+			-- The address is the 6502's: no record write, or any access to the chips while
+			-- recording would put DI there. The channel writes again in its next cycle.
+			ram_record_write_enable <= '0';
 		end if;
 
 		-- The packed RAM is still writing (up to 9 cycles after a CPU write): it ignores
