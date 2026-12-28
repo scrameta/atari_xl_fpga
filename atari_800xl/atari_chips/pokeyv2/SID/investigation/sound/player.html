@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>SID combined waves compared</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#17132e);--ink:light-dark(#1b1640,#ece9ff);--soft:light-dark(#5b5680,#b4aedb);--line:light-dark(#d6d2ee,#3d3670);--on:light-dark(#352879,#a59cff);--onink:light-dark(#fff,#17132e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,Arial,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3.5vw,44px) max(5vw,16px)}.in{max-width:1000px;margin:auto}
+h1{font-size:clamp(30px,5vw,46px);line-height:1.05;margin:0 0 10px;font-weight:800;font-stretch:112%}
+h2{font-size:22px;margin:0 0 10px}p{margin:0 0 12px;max-width:68ch}
+.scope{background:#352879;color:#fff}canvas{display:block;width:100%;height:clamp(170px,28vw,270px)}
+button{font:inherit;font-weight:600;min-height:44px;padding:8px 16px;border:2px solid var(--line);background:none;color:inherit;border-radius:6px;cursor:pointer}
+button[aria-pressed=true]{background:var(--on);border-color:var(--on);color:var(--onink)}
+button:focus-visible,input:focus-visible{outline:3px solid #ff8a3d;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}.row>span{flex:0 0 100%;color:var(--soft);font-size:14px;margin-bottom:-4px}
+.m button{flex:1 1 150px;min-height:72px;font-size:19px}.m small{display:block;font-weight:400;font-size:13px}
+.scope button{border-color:#8d80e0}.scope button[aria-pressed=true]{background:#fff;color:#352879;border-color:#fff}
+.play{display:flex;gap:10px;align-items:center}input[type=range]{flex:1;accent-color:#ff8a3d;height:44px}
+#t{min-width:5.5em;text-align:right;font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px 10px 8px 0;border-bottom:1px solid var(--line)}
+#msg{min-height:1.6em}
+</style></head><body>
+<div class="band"><div class="in"><h1>SID combined waves, three ways</h1>
+<p>The same notes from the flash table, the exact logic and the small formula. Pick a sound, press play, and switch while it runs: the place in the music is kept.</p>
+<div class="row" id="chips"><span>Chip</span></div><div class="row" id="tracks" style="margin:0"><span>Sound</span></div></div></div>
+<div class="band scope"><div class="in"><div class="row m" id="meth"></div>
+<canvas id="c" role="img" aria-label="Oscilloscope of the wave being played"></canvas>
+<div class="play"><button id="play">Play</button><input type="range" id="pos" min="0" max="1000" value="0" aria-label="Position"><span id="t"></span></div>
+<div class="row" style="margin:10px 0 0"><button id="loop" aria-pressed="true">Loop</button><button id="blind" aria-pressed="false">Blind test</button></div><p id="msg" role="status" style="margin:8px 0 0"></p></div></div>
+<div class="band"><div class="in"><h2>How far each one is from flash</h2>
+<p>The size of the difference signal above 45 Hz, as a share of the flash version's level (both RMS).</p>
+<table><thead><tr><th>Sound</th><th>Chip</th><th>Exact</th><th>Formula</th></tr></thead><tbody id="tb"></tbody></table>
+<h2 style="margin-top:28px">How it was made</h2>
+<p>From the PokeyMAX SID VHDL, simulated clock by clock with the real flash tables. Both SIDs play at once, so the one formula unit (1 bit per clock) serves two chips. In the tune that is six combined voices, its worst case.</p>
+<p>The level is set per sound and chip and is the same for all three methods, so quiet waves are turned up. The output has its DC removed. It does not include PokeyMAX's mixer, sigma-delta output or your amplifier.</p>
+<p>Single sounds: a run of notes over three octaves with a slow pulse width sweep, then two held notes. Tune: PT bass through the low pass filter, ST then PST chords, PS lead.</p>
+<p>Keys: 1, 2, 3 switch, space plays.</p></div></div>
+<script>{
+const INFO=/*INFO*/;    // difference from flash, percent
+const WAVS=/*WAVS*/;    // base64, so that the page also works as a local file
+const $=i=>document.getElementById(i),M=['flash','exact','formula'],ML=['Flash','Exact logic','Formula'],MS=['64KB table','about 600 LUTs','about 190 LUTs'];
+const T=[['st','Triangle + saw'],['pt','Pulse + triangle'],['ps','Pulse + saw'],['pst','All three'],['tune','Three voice tune']],C=['8580','6581'];
+let chip='8580',tr='tune',cur=0,ac,buf={},src=[],gain=[],playing=false,t0=0,off=0,loop=true,blind=false,order=[0,1,2],load=0;
+const key=m=>`${chip}-${tr}-${M[m]}`;
+const mk=(id,list,get,set)=>list.forEach(([v,l])=>{const b=document.createElement('button');b.textContent=l;b.onclick=()=>{set(v);change()};b.dataset.v=v;$(id).append(b)});
+mk('chips',C.map(c=>[c,c]),0,v=>chip=v);mk('tracks',T,0,v=>tr=v);
+for(let i=0;i<3;i++){const b=document.createElement('button');b.onclick=()=>pick(i);$('meth').append(b)}
+const mb=[...$('meth').children];
+function ui(){for(const b of $('chips').querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.v===chip);for(const b of $('tracks').querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.v===tr);
+ mb.forEach((b,i)=>{b.setAttribute('aria-pressed',i===cur);b.textContent=blind?'ABC'[i]:ML[i];const s=document.createElement('small');s.textContent=blind?'hidden':MS[i];b.append(s)});
+ $('play').textContent=playing?'Pause':'Play';$('loop').setAttribute('aria-pressed',loop);$('blind').setAttribute('aria-pressed',blind);$('blind').textContent=blind?'Show which is which':'Blind test'}
+function pick(i){cur=i;gain.forEach((g,m)=>g.gain.setTargetAtTime(m===order[i]?1:0,ac.currentTime,.004));ui();draw()}
+async function get(){const id=++load;ac??=new AudioContext({sampleRate:44100});const need=[0,1,2].map(key).filter(k=>!buf[k]);if(need.length)$('msg').textContent='Loading…';
+ try{await Promise.all(need.map(async k=>{const b=atob(WAVS[k]),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);buf[k]=await ac.decodeAudioData(a.buffer)}));if(id===load)$('msg').textContent='';return id===load}
+ catch(e){if(id===load)$('msg').textContent='The sound did not load. Reload the page to try again.';return false}}
+const dur=()=>buf[key(0)]?.duration||0,now=()=>{let t=playing?off+ac.currentTime-t0:off;const d=dur();return d?(loop?t%d:Math.min(t,d)):0};
+function stop(){src.forEach(s=>{s.onended=null;s.stop()});src=[];gain=[]}
+function start(at){stop();off=at;t0=ac.currentTime+.03;for(let m=0;m<3;m++){const s=ac.createBufferSource(),g=ac.createGain();s.buffer=buf[key(m)];s.loop=loop;g.gain.value=m===order[cur]?1:0;s.connect(g).connect(ac.destination);s.start(t0,at);src.push(s);gain.push(g)}
+ src[0].onended=()=>{playing=false;off=0;stop();ui()};playing=true;ui();tick()}
+async function change(){const was=playing;if(playing){stop();playing=false}off=0;ui();if(await get()){if(was)start(0);else draw()}}
+$('play').onclick=async()=>{if(playing){off=now();stop();playing=false;ui();return}if(await get()){await ac.resume();start(off>=dur()?0:off)}};
+$('loop').onclick=()=>{const a=dur()?now():0;loop=!loop;if(playing)start(a);ui()};
+$('blind').onclick=()=>{if(blind){$('msg').textContent='ABC'.split('').map((l,i)=>`${l} was ${ML[order[i]].toLowerCase()}`).join(', ')+'.';const m=order[cur];blind=false;order=[0,1,2];cur=m}
+ else{blind=true;const r=[0,1,2];for(let i=2;i;i--){const j=Math.floor(Math.random()*(i+1));[r[i],r[j]]=[r[j],r[i]]}const m=order[cur];order=r;cur=0;$('msg').textContent='The three are shuffled. Listen, then show which is which.';void m}
+ pick(cur)};
+$('pos').oninput=e=>{off=e.target.value/1000*dur();if(playing)start(off);draw()};
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if('123'.includes(e.key)&&e.key)pick(e.key-1);if(e.key===' '){e.preventDefault();$('play').click()}});
+let lt=0;function tick(){if(!playing)return;const n=performance.now();if(n-lt>60){lt=n;draw()}requestAnimationFrame(tick)}
+function draw(){const c=$('c'),w=c.clientWidth,h=c.clientHeight,r=devicePixelRatio||1;if(c.width!==Math.round(w*r)||c.height!==Math.round(h*r)){c.width=Math.round(w*r);c.height=Math.round(h*r)}
+ const g=c.getContext('2d');g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h);g.strokeStyle='#5a4bb0';g.lineWidth=1;g.beginPath();g.moveTo(0,h/2);g.lineTo(w,h/2);g.stroke();
+ const b=buf[key(order[cur])],d=dur();if(!b)return;const t=now();$('pos').value=t/d*1000;$('t').textContent=t.toFixed(1)+' / '+d.toFixed(1)+' s';
+ const ref=buf[key(0)].getChannelData(0),N=1100;let s=Math.min(Math.floor(t*44100),ref.length-N*2);s=Math.max(0,s);let e=s;while(e<s+N&&!(ref[e]<0&&ref[e+1]>=0))e++;if(e<s+N)s=e;
+ const line=(a,col,lw)=>{g.strokeStyle=col;g.lineWidth=lw;g.beginPath();for(let i=0;i<N;i++){const y=h/2-(a[s+i]||0)*h*.48;i?g.lineTo(i/N*w,y):g.moveTo(0,y)}g.stroke()};
+ if(!blind&&order[cur]!==0)line(ref,'#8d80e0',4);line(b.getChannelData(0),'#fff',1.8)}
+new ResizeObserver(draw).observe($('c'));
+$('tb').innerHTML=T.map(([k,l])=>C.map(c=>{const s=INFO[c+'-'+k].d;return`<tr><td>${l}</td><td>${c}</td><td>${s[1]}%</td><td>${s[2]}%</td></tr>`}).join('')).join('');
+ui();off=3;get().then(o=>o&&draw());
+}</script></body></html>
