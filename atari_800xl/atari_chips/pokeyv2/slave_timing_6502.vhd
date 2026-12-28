@@ -34,7 +34,7 @@ ENTITY slave_timing_6502 IS
 
 				DATA_OUT: in std_logic_vector(7 downto 0); -- read_data, taken when BUS_ACK is high
 				DRIVE_DATA_OUT: in std_logic;
-				BUS_ACK : in std_logic -- read data valid: at least one cycle after BUS_REQUEST
+				BUS_ACK : in std_logic := '1' -- read data valid: at least one cycle after BUS_REQUEST (the default: exactly one)
 			);
 END slave_timing_6502;
 

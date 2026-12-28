@@ -36,6 +36,8 @@ PORT
 
 	INT : IN STD_LOGIC;
 
+	POT_RESET : IN STD_LOGIC := '0'; -- only used by v1's (iox_gluev1.vhdl), the others have a pin for it
+
 	KEYBOARD_SCAN : IN STD_LOGIC_VECTOR(5 downto 0);
 	KEYBOARD_RESPONSE : OUT STD_LOGIC_VECTOR(1 downto 0);
 	KEYBOARD_SCAN_UPDATE : IN STD_LOGIC;

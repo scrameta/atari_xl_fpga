@@ -4,81 +4,115 @@
 -- If my vhdl files are used commercially or otherwise sold,
 -- please contact me for explicit permission at scrameta (gmail).
 -- This applies for source and binary form and derived works.
+--
+-- The oscillators of the three voices, taking turns: see voices.vhdl.
+-- ADJ, TEST and SYNC are those of the voice at the head.
 ---------------------------------------------------------------------------
+
 LIBRARY ieee;
 USE ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
+use IEEE.STD_LOGIC_MISC.all;
 
 ENTITY SID_oscillator IS
-PORT 
-( 
+PORT
+(
 	CLK : IN STD_LOGIC;
 	RESET_N : IN STD_LOGIC;
-	ENABLE : IN STD_LOGIC;
-	
-	BITS_OUT : OUT STD_LOGIC_VECTOR(11 downto 0);
-	
-	TEST : IN STD_LOGIC;
-	SYNC_IN : IN STD_LOGIC;
-	SYNC_OUT : OUT STD_LOGIC;
-	LFSR_ENABLE : OUT STD_LOGIC;
-	CHANGING : OUT STD_LOGIC;
 
-	ADJ : IN STD_LOGIC_VECTOR(15 downto 0)
+	STEP : IN STD_LOGIC;                               -- on to the next voice, in any pass
+	STEP_SYNC : IN STD_LOGIC;                          -- ... in the pass that looks for wraps
+	STEP_OSC : IN STD_LOGIC;                           -- ... in the pass that adds ADJ
+
+	ADJ : IN STD_LOGIC_VECTOR(15 downto 0);
+	TEST : IN STD_LOGIC;
+	SYNC : IN STD_LOGIC;
+
+	BITS_OUT : OUT STD_LOGIC_VECTOR(11 downto 0);      -- this voice
+	BITS_OUT_NEXT : OUT STD_LOGIC_VECTOR(11 downto 0); -- the voice after it: b for a, c for b, a for c
+	BITS_OUT_PREV : OUT STD_LOGIC_VECTOR(11 downto 0); -- the voice before it: c for a, a for b, b for c
+	LFSR_ENABLE : OUT STD_LOGIC                        -- this voice: step the noise, in the STEP_OSC pass
 );
 END SID_oscillator;
 
 ARCHITECTURE vhdl OF SID_oscillator IS
-	signal count_reg: unsigned(23 downto 0);
-	signal count_next: unsigned(23 downto 0);
-
-	signal lfsr_enable_shift_reg: std_logic_vector(1 downto 0);
-	signal lfsr_enable_shift_next: std_logic_vector(1 downto 0);
+	-- 0 is the head
+	type osc_ring is array(0 to 2) of unsigned(23 downto 0);
+	signal osc_reg : osc_ring;
+	signal osc_next : osc_ring;
+	signal osc_sum : unsigned(23 downto 0);
+	signal osc_clear : std_logic;
+	signal wrap_reg : std_logic_vector(2 downto 0);
+	signal wrap_next : std_logic_vector(2 downto 0);
+	type bits2_ring is array(0 to 2) of std_logic_vector(1 downto 0);
+	signal lfsr_enable_shift_reg : bits2_ring;
+	signal lfsr_enable_shift_next : bits2_ring;
 BEGIN
 	-- register
-	process(clk, reset_n)
+	process(CLK, RESET_N)
 	begin
-		if (reset_n = '0') then
-			count_reg <= (others=>'0');
-			lfsr_enable_shift_reg <= (others=>'0');
-		elsif (clk'event and clk='1') then
-			count_reg <= count_next;
+		if (RESET_N='0') then
+			osc_reg <= (others=>(others=>'0'));
+			wrap_reg <= (others=>'0');
+			lfsr_enable_shift_reg <= (others=>(others=>'0'));
+		elsif (CLK'event and CLK='1') then
+			osc_reg <= osc_next;
+			wrap_reg <= wrap_next;
 			lfsr_enable_shift_reg <= lfsr_enable_shift_next;
 		end if;
 	end process;
-	
-	-- next state
-	process(count_reg,count_next,enable,adj,sync_in,test,lfsr_enable_shift_reg)
-		variable count_inc : unsigned(23 downto 0);
-		variable lfsr_enable_raw : std_logic;
+
+	osc_sum <= osc_reg(0) + resize(unsigned(ADJ),24);
+	-- hard sync: in the STEP_OSC pass wrap_reg(0) is the voice before
+	osc_clear <= TEST or (SYNC and wrap_reg(0));
+
+	-- next state - count
+	process(osc_reg, osc_sum, osc_clear, STEP, STEP_OSC)
 	begin
-		count_next <= count_reg;
-		lfsr_enable_shift_next <= lfsr_enable_shift_reg;
-		sync_out <= '0';
-		changing <= '0';
+		osc_next <= osc_reg;
 
-		if (enable = '1') then
-			count_inc := count_reg+resize(unsigned(adj),24);
-
-			sync_out <= count_inc(23) and not(count_reg(23));
-			lfsr_enable_raw := count_inc(19) and not(count_reg(19));
-
-			if (sync_in='1' or test='1') then
-				count_next <= (others=>'0');
+		if (STEP='1') then
+			osc_next(0) <= osc_reg(1);
+			osc_next(1) <= osc_reg(2);
+			if (STEP_OSC='0') then
+				osc_next(2) <= osc_reg(0);
+			elsif (osc_clear='1') then
+				osc_next(2) <= (others=>'0');
 			else
-				count_next <= count_inc;
+				osc_next(2) <= osc_sum;
 			end if;
-
-			if (count_reg(23 downto 12) /= count_next(23 downto 12)) then
-				changing <= '1';
-			end if;
-
-			lfsr_enable_shift_next <= lfsr_enable_shift_reg(0 downto 0)&lfsr_enable_raw;
 		end if;
-	end process;	
+	end process;
 
-	--output
-	bits_out <= std_logic_vector(count_reg(23 downto 12));
-	lfsr_enable <= lfsr_enable_shift_reg(1) and enable;
-		
+	-- next state - hard sync
+	process(wrap_reg, osc_reg, osc_sum, STEP_SYNC, STEP_OSC)
+	begin
+		wrap_next <= wrap_reg;
+
+		if (STEP_SYNC='1') then
+			wrap_next <= wrap_reg(1 downto 0) & (osc_sum(23) and not(osc_reg(0)(23)));
+		elsif (STEP_OSC='1') then
+			-- c, b, a -> a, c, b -> ...
+			wrap_next <= wrap_reg(1) & wrap_reg(0) & wrap_reg(2);
+		end if;
+	end process;
+
+	-- next state - noise
+	process(lfsr_enable_shift_reg, osc_reg, osc_sum, STEP_OSC)
+	begin
+		lfsr_enable_shift_next <= lfsr_enable_shift_reg;
+
+		if (STEP_OSC='1') then
+			lfsr_enable_shift_next(0) <= lfsr_enable_shift_reg(1);
+			lfsr_enable_shift_next(1) <= lfsr_enable_shift_reg(2);
+			lfsr_enable_shift_next(2) <= lfsr_enable_shift_reg(0)(0) & (osc_sum(19) and not(osc_reg(0)(19)));
+		end if;
+	end process;
+
+	-- output
+	BITS_OUT <= std_logic_vector(osc_reg(0)(23 downto 12));
+	BITS_OUT_NEXT <= std_logic_vector(osc_reg(1)(23 downto 12));
+	BITS_OUT_PREV <= std_logic_vector(osc_reg(2)(23 downto 12));
+	LFSR_ENABLE <= lfsr_enable_shift_reg(0)(1);
+
 END vhdl;

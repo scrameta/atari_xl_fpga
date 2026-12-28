@@ -65,7 +65,7 @@ ENTITY pokeymax IS
 	
 		sid_wave_base : integer := 42496; --to_integer(unsigned(x"a600"));
 
-		sample_ram_size : integer := 43008; --to_integer(unsigned(x"a600"));
+		sample_ram_size : integer := 43008; -- 42K or 64K (65536): CAPABILITY2 has no others
 
 		flash_addr_bits : integer := 16;
 
@@ -91,7 +91,7 @@ ENTITY pokeymax IS
 		ACLK : OUT STD_LOGIC;
 		BCLK : INOUT STD_LOGIC;
 		SID : IN STD_LOGIC;
-		CS0_N : IN STD_LOGIC;
+		CS0_N : IN STD_LOGIC; -- not on v1 (a virtual pin there, and cs0_bit => 0)
 		CS1 : IN STD_LOGIC;
 
 		AUD : OUT STD_LOGIC_VECTOR(4 DOWNTO 1);
@@ -111,7 +111,7 @@ ENTITY pokeymax IS
 
 	        -- V2-V3
 		PADDLE : IN STD_LOGIC_VECTOR((7*paddle_comp) DOWNTO (1-paddle_comp));
-		POTRESET_N : OUT STD_LOGIC;
+		POTRESET_N : OUT STD_LOGIC; -- not on v1 (a virtual pin there)
 
 		IOX_RST : OUT STD_LOGIC;
 		IOX_INT : IN STD_LOGIC;
@@ -1108,7 +1108,8 @@ POKEY_AUDIO_SIGNED(0) <= DCB_OUT(0);
 		pokeyx : entity work.pokey
 		GENERIC MAP
 		(
-			custom_keyboard_scan => 2
+			custom_keyboard_scan => 2,
+			SIO_RECEIVE => 0
 		)
 		PORT MAP(CLK => CLK,
 				 ENABLE_179 => ENABLE_CYCLE,
@@ -1243,7 +1244,8 @@ port map
 sid1 : entity work.SID_top
 GENERIC MAP
 (
-	wave_base => std_logic_vector(to_unsigned(sid_wave_base,17))
+	wave_base => std_logic_vector(to_unsigned(sid_wave_base,17)),
+	paddles => 0
 )
 PORT MAP(
 	CLK => CLK,
@@ -1283,7 +1285,8 @@ PORT MAP(
 sid2 : entity work.SID_top
 GENERIC MAP
 (
-	wave_base => std_logic_vector(to_unsigned(sid_wave_base,17))
+	wave_base => std_logic_vector(to_unsigned(sid_wave_base,17)),
+	paddles => 0
 )
 PORT MAP(
 	CLK => CLK,
@@ -1547,14 +1550,9 @@ sample_on : if enable_sample=1 generate
 		ADPCM_STEP_VALUE => FLASH_DO_SLOW(14 downto 0)
 	);
 
-packed_ram45 : if sample_ram_size=46080 generate 
-	sample_ram_inst : entity work.m9k_grouped
-	GENERIC MAP
-	(
-		 NUM_GROUPS        => 5,
-		 --EXTRA_RAM_BLOCKS => 3
-		 EXTRA_RAM_BLOCKS  => 0
-	)
+-- 42K in 41 M9Ks
+packed_ram42 : if sample_ram_size=43008 generate 
+	sample_ram_inst : entity work.sample_ram_42k
 	PORT MAP
 	(
 	        clock => clk,
@@ -1585,7 +1583,7 @@ packed_ram64 : if sample_ram_size=65536 generate
 	);
 end generate;
 
-normal_ram : if not(sample_ram_size=65536 or sample_ram_size=46080) generate 
+normal_ram : if not(sample_ram_size=65536 or sample_ram_size=43008) generate 
 	sample_ram_inst : entity work.generic_ram_infer
 	GENERIC MAP
 	(
@@ -2198,7 +2196,7 @@ begin
 
 	if (addr_decoded4(7)='1') then
 		CONFIG_DO(5 downto 0) <= RESTRICT_CAPABILITY_REG(5 downto 0);
-		CONFIG_DO(7) <= '0';   -- 0: the window is 32 bytes, CAPABILITY2 is at $D220 (older cores read 1)
+		CONFIG_DO(7) <= to_sl(a5_bit=0);   -- 0: the window is 32 bytes, CAPABILITY2 is at $D220 (1: older cores, and boards without A5)
 	end if;
 
 	if (enable_routing=1) then
@@ -2546,6 +2544,8 @@ iox_on : if enable_iox=1 generate
 		error=>i2c0_error,
 
 		int=>iox_int,
+
+		pot_reset=>potreset, -- v1 resets the pots through the io expander
 
 		keyboard_scan=>keyboard_scan,
 		keyboard_scan_update=>keyboard_scan_update,
