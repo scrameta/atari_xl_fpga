@@ -9,6 +9,7 @@ my $name="eclaireXL";
 #set_parameter -name TV 1
 
 #PokeyMAX: sid, quad, psg, sample, copper, amy, sio_fifo and audio_routing are the options of the common atari800core
+#sid: 1=two sid8580, 2=PokeyMAX's own two (6581 or 8580)
 
 my %variants = 
 (
@@ -30,7 +31,7 @@ my %variants =
 		"fpga" => "5CEBA4F23C8",
 		"postfix" => "v3",
 		"convert" => "v3b",
-		"sid" => 1,
+		"sid" => 2,
 		"quad" => 1,
 		"psg" => 1,
 		"sample" => 1,
@@ -55,7 +56,7 @@ my %variants =
 		"internal_rom" => 1,
 		"fpga" => "5CEBA4F23C8",
 		"postfix" => "v2",
-		"sid" => 1,
+		"sid" => 2,
 		"quad" => 1,
 		"psg" => 1,
 		"sample" => 1,
