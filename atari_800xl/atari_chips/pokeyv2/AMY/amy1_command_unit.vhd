@@ -50,7 +50,7 @@ end entity;
 architecture rtl of amy1_command_unit is
 
   -- the request (set by a command write at any clk)
-  signal req_reg : std_logic := '0';
+  signal req_reg, req_next : std_logic := '0';
   signal req : std_logic;
 
   -- chip-clock registers
@@ -148,14 +148,21 @@ begin
     rdfa2_next <= rdfa1_reg;
   end process;
 
+  -- a command is waiting: set by the register write on any clk, so not enabled by ce
+  process (req_reg, ce, seqb2_reg, rst_reg, cmd_wr)
+  begin
+    req_next <= req_reg;
+    if ce = '1' and (seqb2_reg = '1' or rst_reg = '1') then
+      req_next <= '0';
+    elsif cmd_wr = '1' then
+      req_next <= '1';
+    end if;
+  end process;
+
   process (clk)
   begin
     if rising_edge(clk) then
-      if ce = '1' and (seqb2_reg = '1' or rst_reg = '1') then
-        req_reg <= '0';
-      elsif cmd_wr = '1' then
-        req_reg <= '1';
-      end if;
+      req_reg <= req_next;
       if ce = '1' then
         rst_reg    <= rst_next;
         seq1d_reg  <= seq1d_next;

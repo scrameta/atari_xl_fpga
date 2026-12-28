@@ -98,7 +98,8 @@ architecture rtl of amy1 is
   signal noise_random_q : std_logic_vector(7 downto 0);
   signal phase_slot_q : std_logic_vector(5 downto 0);
   signal offset_step_q : std_logic;
-  signal ext_mem_ack, ext_att_ack : std_logic := '0';
+  signal ext_mem_ack : std_logic := '0';
+  signal ext_att_ack_reg, ext_att_ack_next : std_logic := '0';
   signal xrombs_addr : std_logic_vector(6 downto 0);
   signal xrombs_q : std_logic_vector(14 downto 0);
   signal xromint_addr : std_logic_vector(6 downto 0);
@@ -108,48 +109,59 @@ architecture rtl of amy1 is
   signal sromint_addr : std_logic_vector(8 downto 0);
   signal sromint_q : std_logic_vector(4 downto 0);
   type nf_t is array (0 to 1) of std_logic_vector(2 downto 0);
-  signal nf_acc, nf_fb : nf_t := (others => (others => '0'));
-  signal nf_ok : std_logic_vector(1 downto 0) := "00";
+  signal nf_acc_reg, nf_acc_next : nf_t := (others => (others => '0'));
+  signal nf_fb_reg, nf_fb_next   : nf_t := (others => (others => '0'));
+  signal nf_ok_reg, nf_ok_next   : std_logic_vector(1 downto 0) := "00";
+  signal nf_gen : integer range 0 to 1;                                        -- the generator being updated
 begin
   -- Attenuation updates are local; harmonic writes wait for the packed RAM's
   -- scheduled RMW acknowledgement before the wrapper dequeues another command.
-  process(clk)
+  process (clk)
   begin
     if rising_edge(clk) then
-      ext_att_ack <= ext_we and not ext_kind(1) and not ext_kind(0);
+      ext_att_ack_reg <= ext_att_ack_next;
+      if ce = '1' then
+        nf_acc_reg <= nf_acc_next;
+        nf_fb_reg  <= nf_fb_next;
+        nf_ok_reg  <= nf_ok_next;
+      end if;
     end if;
   end process;
-  ext_ack <= ext_att_ack or ext_mem_ack;
+
+  ext_att_ack_next <= ext_we and not ext_kind(1) and not ext_kind(0);
+  ext_ack <= ext_att_ack_reg or ext_mem_ack;
 
   -- Noise generator PRB repair (NOISE_FIX): row 0 of each generator is written with the
   -- XOR of rows 0, 3, 8 and 14 from that generator's previous pass
-  nf_p: process (noise_addr, noise_we, noise_wcore, noise_init, nf_ok, nf_fb)
-    variable g : integer range 0 to 1;
+  nf_gen <= 1 when noise_addr(0) = '1' else 0;
+
+  process (noise_addr, noise_wcore, noise_init, nf_gen, nf_ok_reg, nf_fb_reg)
   begin
-    g := 0; if noise_addr(0) = '1' then g := 1; end if;
     noise_wdata <= noise_wcore;
-    if NOISE_FIX and noise_init = '0' and noise_addr(5 downto 1) = "00000" and nf_ok(g) = '1' then
-      noise_wdata <= nf_fb(g);
+    if NOISE_FIX and noise_init = '0' and noise_addr(5 downto 1) = "00000" and nf_ok_reg(nf_gen) = '1' then
+      noise_wdata <= nf_fb_reg(nf_gen);
     end if;
   end process;
 
-  nf_r: process (clk)
-    variable g : integer range 0 to 1;
+  process (noise_addr, noise_we, noise_wcore, noise_wdata, noise_init, nf_gen, nf_acc_reg, nf_fb_reg, nf_ok_reg)
   begin
-    if rising_edge(clk) then
-      if ce = '1' then
-        g := 0; if noise_addr(0) = '1' then g := 1; end if;
-        if noise_init = '1' then
-          nf_ok <= "00";
-        elsif noise_we = '1' then
-          case to_integer(unsigned(noise_addr(5 downto 1))) is
-            when 0      => nf_acc(g) <= noise_wdata;
-            when 3 | 8  => nf_acc(g) <= nf_acc(g) xor noise_wcore;
-            when 14     => nf_fb(g) <= nf_acc(g) xor noise_wcore; nf_ok(g) <= '1';
-            when others => null;
-          end case;
-        end if;
-      end if;
+    nf_acc_next <= nf_acc_reg;
+    nf_fb_next  <= nf_fb_reg;
+    nf_ok_next  <= nf_ok_reg;
+    if noise_init = '1' then
+      nf_ok_next <= "00";
+    elsif noise_we = '1' then
+      case to_integer(unsigned(noise_addr(5 downto 1))) is
+        when 0 =>
+          nf_acc_next(nf_gen) <= noise_wdata;
+        when 3 | 8 =>
+          nf_acc_next(nf_gen) <= nf_acc_reg(nf_gen) xor noise_wcore;
+        when 14 =>
+          nf_fb_next(nf_gen) <= nf_acc_reg(nf_gen) xor noise_wcore;
+          nf_ok_next(nf_gen) <= '1';
+        when others =>
+          null;
+      end case;
     end if;
   end process;
 

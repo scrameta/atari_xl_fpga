@@ -418,6 +418,8 @@ The next ones went through GHDL's Verilog output, which gives other totals, so v
 
 Regrouping the opcodes (v0.14) makes no real difference: yosys gives 1,652 logic cells after it and 1,664 before, counted another way than in the table.
 
+The copper is in parts now: `copper.vhdl` is the sequencer, with `copper_host.vhdl`, `copper_tick.vhdl`, `copper_threads.vhdl`, `copper_alu.vhdl` and `copper_bus.vhdl` around it. The logic is the same: yosys gives 1,624 LUTs for all of it, and 1,650 for the single file before.
+
 Quartus, the whole `full_quad` build with `SPLIT` and `MUL`: 15,254 of 15,840 LEs, against 15,326 in the build before. The combinational functions went up by 28, the registers by 1 and the 9-bit multipliers from 55 to 56; the fitter packed the rest better.
 
 - No M9K: all thread state is in sample RAM.
