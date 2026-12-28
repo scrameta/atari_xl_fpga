@@ -1477,6 +1477,7 @@ foreach my $typeboard (sort keys %variants)
 			{
 				`cp -r $core/$part $dir`;
 			}
+			`rm -rf $dir/SID/investigation`; # large, and not part of the core
 			`cp -r sample $dir`; # the board's sample RAM, beside the core's sample engine
 			`cp -r sigma_delta $dir`;
 			`cp -r *.bin $dir`;
