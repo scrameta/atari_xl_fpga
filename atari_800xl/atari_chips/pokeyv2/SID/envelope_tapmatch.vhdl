@@ -4,93 +4,47 @@
 -- If my vhdl files are used commercially or otherwise sold,
 -- please contact me for explicit permission at scrameta (gmail).
 -- This applies for source and binary form and derived works.
+--
+-- Has the rate counter of the voice at the head got to the end? A clock after its inputs.
 ---------------------------------------------------------------------------
+
 LIBRARY ieee;
 USE ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use IEEE.STD_LOGIC_MISC.all;
 
 ENTITY SID_envelope_tapmatch IS
-PORT 
-( 
+PORT
+(
 	CLK : IN STD_LOGIC;
 	RESET_N : IN STD_LOGIC;
 
-	DELAY_LFSR1 : IN STD_LOGIC_VECTOR(14 downto 0);
-	DELAY_LFSR2 : IN STD_LOGIC_VECTOR(14 downto 0);
-	DELAY_LFSR3 : IN STD_LOGIC_VECTOR(14 downto 0);
+	DELAY_LFSR : IN STD_LOGIC_VECTOR(14 downto 0);
+	TAPKEY : IN STD_LOGIC_VECTOR(3 downto 0);
 
-	TAPKEY1 : IN STD_LOGIC_VECTOR(3 downto 0);
-	TAPKEY2 : IN STD_LOGIC_VECTOR(3 downto 0);
-	TAPKEY3 : IN STD_LOGIC_VECTOR(3 downto 0);
-
-	TAPMATCHES : OUT STD_LOGIC_VECTOR(2 downto 0)
+	TAPMATCH : OUT STD_LOGIC
 );
 END SID_envelope_tapmatch;
 
 ARCHITECTURE vhdl OF SID_envelope_tapmatch IS
-	signal tapmatches_reg : std_logic_vector(2 downto 0);
-	signal tapmatches_next : std_logic_vector(2 downto 0);
-
-	signal state_reg : std_logic_vector(1 downto 0);
-	signal state_next : std_logic_vector(1 downto 0);
-
-	signal delay_lfsr_sel : std_logic_vector(14 downto 0);
-	signal tapkey_sel : std_logic_vector(3 downto 0);
-
-	signal tapmatch : std_logic;
+	signal tapmatch_reg : std_logic;
+	signal tapmatch_next : std_logic;
 BEGIN
-	process(clk,reset_n)
+	-- register
+	process(CLK, RESET_N)
 	begin
-		if (reset_n='0') then
-			tapmatches_reg <= (others=>'0');
-			state_reg <= (others=>'0');
-		elsif (clk'event and clk='1') then
-			tapmatches_reg <= tapmatches_next;
-			state_reg <= state_next;
+		if (RESET_N='0') then
+			tapmatch_reg <= '0';
+		elsif (CLK'event and CLK='1') then
+			tapmatch_reg <= tapmatch_next;
 		end if;
 	end process;
 
-	process(
-		tapkey1,tapkey2,tapkey3,
-		delay_lfsr1,delay_lfsr2,delay_lfsr3,
-		state_reg,
-		tapmatches_reg,
-		tapmatch
-		)
-	begin
-		tapmatches_next <= tapmatches_reg;
-		state_next <= state_reg;
-
-		delay_lfsr_sel <= (others=>'0');
-		tapkey_sel <= (others=>'0');
-
-		case state_reg is
-			when "00" =>
-				state_next <= "01";
-				tapmatches_next(0) <= tapmatch;
-				delay_lfsr_sel <= delay_lfsr1;
-				tapkey_sel <= tapkey1;
-			when "01" =>
-				state_next <= "10";
-				tapmatches_next(1) <= tapmatch;
-				delay_lfsr_sel <= delay_lfsr2;
-				tapkey_sel <= tapkey2;
-			when others =>
-				state_next <= "00";
-				tapmatches_next(2) <= tapmatch;
-				delay_lfsr_sel <= delay_lfsr3;
-				tapkey_sel <= tapkey3;
-		end case;
-	end process;
-
-	process(tapkey_sel, delay_lfsr_sel)
+	-- next state
+	process(TAPKEY, DELAY_LFSR)
 		variable tomatch : std_logic_Vector(14 downto 0);
 	begin
-		tapmatch <= '0';
-		tomatch := (others=>'0');
-
-		case tapkey_sel is
+		case TAPKEY is
 		when "0000" =>
 			tomatch := "111111100000000"; --8
 		when "0001" =>
@@ -99,7 +53,7 @@ BEGIN
 			tomatch := "000000000111100"; --62
 		when "0011" =>
 			tomatch := "000001100110000"; --94
-		when "0100" => 
+		when "0100" =>
 			tomatch := "010000011000000"; --148
 		when "0101" =>
 			tomatch := "110011101010101"; --219
@@ -107,7 +61,7 @@ BEGIN
 			tomatch := "011100000000000"; --266
 		when "0111" =>
 			tomatch := "101000000001110"; --312
-		when "1000" => 
+		when "1000" =>
 			tomatch := "001001000010010"; --391
 		when "1001" =>
 			tomatch := "000001000100010"; --976
@@ -121,17 +75,17 @@ BEGIN
 			tomatch := "111011111100010"; --11719
 		when "1110" =>
 			tomatch := "111011000100101"; --19531
-		when "1111" =>
+		when others =>
 			tomatch := "000101010010011"; --31250
-		when others=>
 		end case;
 
-		
-		if (tomatch = delay_lfsr_sel) then
-			tapmatch <= '1';
+		tapmatch_next <= '0';
+		if (tomatch = DELAY_LFSR) then
+			tapmatch_next <= '1';
 		end if;
 	end process;
 
-	TAPMATCHES <= tapmatches_reg;
-end vhdl;
+	-- output
+	TAPMATCH <= tapmatch_reg;
 
+END vhdl;

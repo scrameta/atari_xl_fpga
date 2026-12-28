@@ -20,22 +20,28 @@ here are new. Everything else follows the original:
 ## The sound
 
 * There are 4 voices of 16 harmonics. Each harmonic has its own envelope, so an instrument is a spectrum plus
-  per-harmonic attack, decay and release rates (`mkinst.py`). Instruments: PIANO, MUSICBOX, ORGAN,
+  per-harmonic attack, decay and release rates (`tools/mkinst.py`). Instruments: PIANO, MUSICBOX, ORGAN,
   BRASS (upper harmonics swell in later), CLARINET (odd harmonics), STRINGS and SYNTH.
 * Harmonics too close to the chip's Nyquist frequency are skipped per note (the band limit sent with each note).
 * It uses INDIVIDUAL mode for stereo: voice 0 left, voice 1 right, voices 2 and 3 centre (registers 4/5).
 
-## The note engine
+## The copper note engine
 
-The instruments live in the PokeyMAX AMY note engine (Rev C spec §6), in the 4 × 16 layout. The 6502 runs
-only JCODE's score state machine, once per frame, and sends events. A note on is four stores: note, level,
-band limit and `$90+v`. A note off is one store, `$80+v`. A voice changing instrument is `$A0+v`. The engine
-writes every harmonic breakpoint: the jump or rising attack (from the harmonic's remaining level), the
-decay after a jump and the release. This is the same logic the old `harm.s` loops did. The screen background
-goes white while the player code runs, which is now a thin band.
+The instruments live in the **copper note engine**, a copper++ program in the PokeyMAX sample RAM
+that does exactly what the AMY note engine did, in the 4 × 16 layout (the note engine itself is gone
+from the core). The XEX's first load segment puts it in the sample RAM at $E000, so it costs the
+player no memory. The 6502 runs only JCODE's score state machine, once per frame, and sends events,
+each a copper start on the voice's thread: a note on is note, level and band limit (CPARAM) then
+CADDRL and CSTART; a note off or an instrument select is CADDRL and CSTART. The copper writes every
+harmonic breakpoint: the jump or rising attack (from the harmonic's remaining level), the decay after a
+jump and the release, as the engine did. The screen background goes white while the player code runs.
 
-**Rev C features (key R, on at start).** With them on, the extensions are unlocked and each instrument select
-also sends the instrument's per-harmonic detune and diffusion from the engine's extension page (§6.8):
+`mkinst.py` writes the instruments' note-engine words (`inst_words.json`); `copgen.py` (in
+`../note_engine/tools`) turns them into the image, its load segment and `copper_box.h`. The copper program is the same
+for every player; only its tables come from the instruments.
+
+**Rev C features (key R, on at start).** With them on, the extensions are unlocked and the copper uses its
+Rev C entries: each instrument select also sends the instrument's per-harmonic detune and diffusion:
 
 | Instrument | Detune (F3) | Diffusion (F4) |
 |---|---|---|
@@ -65,24 +71,20 @@ with exact harmonics.
 ## Build
 
 ```
-python3 mksongs.py songs.h <.MUS files>      # songs.h (included)
-python3 mkinst.py                            # inst.h  (included): engine store and extension page
-cl65 -t atari -Oirs -o amybox.xex amybox.c
+python3 tools/mksongs.py src/songs.h <.MUS files>      # songs.h (included)
+make                                         # mkinst.py, copgen.py, cl65: build/amybox.xex
+make check                                   # CANTINA through the copper and chip models, against the engine version
 ```
 
-It needs AMY Rev C at 8.192 MHz with the note engine and its extensions (`revc_engine.patch`). The older clock
-builds (2×PHI2, 4×PHI2, CLK/8) are gone, since they predate the engine extensions. AMY is expected at `$D2C0`.
+It needs AMY Rev C at 8.192 MHz and the copper with copper++ (spec v0.14), 64 KiB sample RAM. AMY is expected
+at `$D2C0`.
 
 ## How it was checked
 
-* `amybox.c` builds natively too (`cc -O2 -o amybox_host amybox.c`) and logs every AMY register write. The sim65
-  build of the 6502 code logs the same writes: byte-identical for CANTINA (4,800 writes).
-* Against the previous direct-drive amybox: the logs run through the engine model (`engine.py`, checked push for push
-  against the RTL engine) and the Rev C chip model. Its loudness, measured every 50 ms, matches the old player's
-  within 0.2 dB (correlation 1.000) for CANTINA and ENTERTA in the PIANO and BAND ensembles. Peaks are the same
-  to 0.2 dB.
-* With R off, the expanded log has no extension command at all. With it on, it has `EXT_RESET` and each select's
-  `EXT_VATT`, 16 `EXT_HDET` and 16 `EXT_HSTOCH`.
+* `make check`: CANTINA (PIANO, Rev C on) from the host build's log, through the copper model and the Rev C
+  chip model, against the engine version's log through the engine model: the AMY writes are the same in every
+  ms and the audio is bit-identical. The same for the BAND and SYNTH ensembles (generic test in the copper
+  package).
+* The host build (`make host`) logs every AMY and copper register write; the 6502 build makes the same calls.
 
-`amybox_preview.mp3` has 25 s each of CANTINA (piano), ENTERTA (band) and CANTINA (strings), with Rev C on, through
-`tools/preview.py` (engine model, then the chip model). It's the model, not the chip.
+`amybox_preview.mp3` has 25 s each of CANTINA (piano), ENTERTA (band) and CANTINA (strings), with Rev C on, made with the engine version (the copper version sounds the same: bit-identical in the model).

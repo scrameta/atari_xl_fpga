@@ -214,6 +214,8 @@ set_global_assignment -name VHDL_FILE fir_filter.vhdl
 set_global_assignment -name VHDL_FILE fir_rom.vhdl
 set_global_assignment -name VHDL_FILE generic_ram_infer.vhdl
 set_global_assignment -name VHDL_FILE m9k_grouped.vhdl
+set_global_assignment -name VHDL_FILE generic_ram_infer_1r1w.vhdl
+set_global_assignment -name VHDL_FILE sample_ram_42k.vhdl
 set_global_assignment -name VHDL_FILE simple_low_pass_filter.vhdl
 set_global_assignment -name VHDL_FILE pokey/pokey_poly_17_9.vhdl
 set_global_assignment -name VHDL_FILE pokey/pokey_poly_5.vhdl
@@ -245,8 +247,10 @@ set_global_assignment -name VHDL_FILE PSG/volume_profile.vhdl
 set_global_assignment -name VHDL_FILE SID/top.vhdl
 set_global_assignment -name VHDL_FILE SID/oscillator.vhdl
 set_global_assignment -name VHDL_FILE SID/wavegen.vhdl
+set_global_assignment -name VHDL_FILE SID/envelope_params.vhdl
 set_global_assignment -name VHDL_FILE SID/envelope.vhdl
 set_global_assignment -name VHDL_FILE SID/envelope_tapmatch.vhdl
+set_global_assignment -name VHDL_FILE SID/voices.vhdl
 set_global_assignment -name VHDL_FILE SID/amplitudeModulator.vhdl
 set_global_assignment -name VHDL_FILE SID/preFilterSum.vhdl
 set_global_assignment -name VHDL_FILE SID/filter.vhdl
@@ -256,7 +260,6 @@ set_global_assignment -name VHDL_FILE SID/postFilterSum.vhdl
 set_global_assignment -name VHDL_FILE AMY/amy1_command_unit.vhd
 set_global_assignment -name VHDL_FILE AMY/amy1_core.vhd
 set_global_assignment -name VHDL_FILE AMY/amy1_dpram_altera.vhd
-set_global_assignment -name VHDL_FILE AMY/amy1_engine.vhd
 set_global_assignment -name VHDL_FILE AMY/amy1_envelope_generator.vhd
 set_global_assignment -name VHDL_FILE AMY/amy1_exp_rom.vhd
 set_global_assignment -name VHDL_FILE AMY/amy1_ext_phase.vhd
@@ -274,6 +277,7 @@ set_global_assignment -name VHDL_FILE AMY/amy1_timebase.vhd
 set_global_assignment -name VHDL_FILE AMY/amy1_top.vhd
 set_global_assignment -name VHDL_FILE AMY/amy1.vhd
 set_global_assignment -name VHDL_FILE sample/channel.vhdl
+set_global_assignment -name VHDL_FILE sample/copper.vhdl
 set_global_assignment -name VHDL_FILE sample/adpcm.vhdl
 set_global_assignment -name VHDL_FILE sample/top.vhdl
 set_global_assignment -name VHDL_FILE covox/top.vhdl

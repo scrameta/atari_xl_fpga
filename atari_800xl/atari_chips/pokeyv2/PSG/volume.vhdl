@@ -44,21 +44,24 @@ BEGIN
 	end process;
 	
 	-- next state
-	process(vol_reg,vol_next,enable,channel,fixed,envelope)
+	process(vol_reg,enable,channel,fixed,envelope)
 		variable channelext : std_logic_vector(4 downto 0);
+		variable vol_new : std_logic_vector(4 downto 0);
 	begin
 		vol_next <= vol_reg;
 		changed_next <= '0';
-		if (vol_next /=vol_reg) then
-			changed_next <= '1';
+
+		channelext := (others=>channel);
+		if (fixed(4)='0') then --fixed
+			vol_new := fixed(3 downto 0)&fixed(0) and channelext;
+		else
+			vol_new := envelope and channelext;
 		end if;
 		
 		if (enable = '1') then
-			channelext := (others=>channel);
-			if (fixed(4)='0') then --fixed
-				vol_next <= fixed(3 downto 0)&fixed(0) and channelext;
-			else
-				vol_next <= envelope and channelext;
+			vol_next <= vol_new;
+			if (vol_new /= vol_reg) then
+				changed_next <= '1';
 			end if;
 		end if;
 	end process;	

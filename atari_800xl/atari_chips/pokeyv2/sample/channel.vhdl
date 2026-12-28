@@ -120,7 +120,8 @@ BEGIN
 		end if;
 	end process;
 
-	addr <= std_logic_vector(pointer_next);
+	-- req_reg comes with the new pointer, so nothing needs pointer_next (which costs a mux per bit)
+	addr <= std_logic_vector(pointer_reg);
 
 	req <= req_reg;
 	irq <= irq_reg;

@@ -70,6 +70,8 @@ BEGIN
 	process(clk_count_reg,cycle_count_reg,pal,phi2,state_reg,err_reg,everyother_reg)
 		variable threshold : unsigned(3 downto 0);
 		variable adj1 : unsigned(17 downto 0); 
+		variable err_sub : signed(13 downto 0);
+		variable err_clear : std_logic;
 		variable adj : signed(13 downto 0); -- 8.6 fixed point
 		variable trig : std_logic;
 		variable cycle_inc : std_logic;
@@ -111,7 +113,9 @@ BEGIN
 			thresh_match := '1';
 		end if;
 
-		err_next(13 downto 0) <= err_reg(13 downto 0) + to_signed(64,14);
+		-- err counts up by 64 a clock, a trigger takes adj away. It is 0 in state_genbegin
+		err_sub := to_signed(-64,14);
+		err_clear := '0';
 
 		case state_reg is
 			when state_sync =>
@@ -131,18 +135,19 @@ BEGIN
 				if (phi2='1') then
 					cycle_count_next <= (others=>'0');
 					state_next <= state_gen;
-					err_next <= -adj;
 					trig := '1';
+				else
+					err_clear := '1';
 				end if;
 			when state_gen =>
 				-- threshold here is other size -1, which happens to match!
 				if (err_reg(13) = '0') then
-					err_next <= err_reg - adj;
 					trig := '1';
 					cycle_inc := '1';
 				end if;
 				if (thresh_match='1') then
 					state_next <= state_genbegin;
+					err_clear := '1';
 				end if;
 			when others=>
 				state_next <= state_sync;
@@ -157,9 +162,15 @@ BEGIN
 		end if;
 
 		if (trig='1') then
+			err_sub := adj;
 			mhz2 <= '1';
 			everyother_next <= not(everyother_reg);
 			mhz1 <= everyother_reg;
+		end if;
+
+		err_next <= err_reg - err_sub;
+		if (err_clear='1') then
+			err_next <= (others=>'0');
 		end if;
 	end process;
 
