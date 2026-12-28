@@ -411,8 +411,8 @@ static char const * ram800[] =
 	"16K",
 	"32K",
 	"48K",
-	"52K"
-	//TODO
+	"52K",
+	"4MB(Axlon)"
 };
 
 static char const * key_types[] = 
