@@ -50,10 +50,16 @@ foreach my $variant (sort keys %variants)
 	`mkdir $dir/common/a8core`;
 	`mkdir $dir/common/components`;
 	`mkdir $dir/common/zpu`;
-	`cp ../common/a8core/* ./$dir/common/a8core`;
-	`cp -r ../common/components/* ./$dir/common/components`;
+	`cp ../common/rtl/a8core/* ./$dir/common/a8core`;
+	`cp ../common/rtl/pokeymax/pokey/pokey.vhdl ../common/rtl/pokeymax/pokey/pokey_[!m]*.vhdl ./$dir/common/a8core`;
+	`rm ./$dir/common/a8core/atari800core_helloworld.vhd`;
+	`rm ./$dir/common/a8core/atari800nx_core_simple_sdram.vhd`;
+	`rm ./$dir/common/a8core/atari800xl.vhd`;
+	`rm ./$dir/common/a8core/internalromram_fast.vhd`;
+	`rm ./$dir/common/a8core/internalromram_simple.vhd`;
+	`cp -r ../common/rtl/components/* ./$dir/common/components`;
 	`mv ./$dir/common/components/*cyclone3/* ./$dir/common/components/`;
-	`cp ../common/zpu/* ./$dir/common/zpu`;
+	`cp ../common/rtl/zpu/* ./$dir/common/zpu`;
 
 	chdir $dir;
 	`../makeqsf ../atari5200core.qsf ./common/a8core ./common/components ./common/zpu`;

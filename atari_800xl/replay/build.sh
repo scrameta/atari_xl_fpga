@@ -29,10 +29,11 @@ pushd build
 cp -p ${REPLAY_BASE}/rtl/*.vhd .
 cp -p ../source/*.vhd .
 cp -p ../source/*.vhdl .
-cp -p ../../common/a8core/*.vhd .
-cp -p ../../common/a8core/*.vhdl .
-cp -p ../../common/components/*.vhd .
-cp -p ../../common/components/*.vhdl .
+cp -p ../../common/rtl/a8core/*.vhd .
+cp -p ../../common/rtl/a8core/*.vhdl .
+cp -p ../../common/rtl/pokeymax/pokey/pokey.vhdl ../../common/rtl/pokeymax/pokey/pokey_[!m]*.vhdl .
+cp -p ../../common/rtl/components/*.vhd .
+cp -p ../../common/rtl/components/*.vhdl .
 
 cp -p ../$name.ucf .
 cp -p ../$name.ut .

@@ -91,13 +91,14 @@ foreach my $variant (sort keys %variants)
 	chdir $dir;
 
 	`cp -p ../pll/* .`;
-	`cp -p ../../common/a8core/*.vhd .`;
-	`cp -p ../../common/a8core/*.vhdl .`;
-	`cp -p ../../common/components/*.vhd .`;
-	`cp -p ../../common/components/*.vhdl .`;
-	`cp -p ../../common/components/*.v .`;
-	`cp -p ../../common/zpu/*.vhd .`;
-	`cp -p ../../common/zpu/*.vhdl .`;
+	`cp -p ../../common/rtl/a8core/*.vhd .`;
+	`cp -p ../../common/rtl/a8core/*.vhdl .`;
+	`cp -p ../../common/rtl/pokeymax/pokey/pokey.vhdl ../../common/rtl/pokeymax/pokey/pokey_[!m]*.vhdl .`;
+	`cp -p ../../common/rtl/components/*.vhd .`;
+	`cp -p ../../common/rtl/components/*.vhdl .`;
+	`cp -p ../../common/rtl/components/*.v .`;
+	`cp -p ../../common/rtl/zpu/*.vhd .`;
+	`cp -p ../../common/rtl/zpu/*.vhdl .`;
 	`cp -p ../*.vhd .`;
 	`cp -p ../*.vhdl .`;
 
