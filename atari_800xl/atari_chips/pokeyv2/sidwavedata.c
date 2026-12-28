@@ -4,7 +4,7 @@
 
 unsigned short data[] = 
 {
-#include "SID/investigation/sidsimplify.out"
+#include "sidsimplify.out"
 };
 
 int main(void)
