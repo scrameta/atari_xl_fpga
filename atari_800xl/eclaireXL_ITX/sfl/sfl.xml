@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <deploy
- date="2018.02.11.22:05:17"
- outputDirectory="/home/markw/fpga/svn/repo/branches/eclaireitx/atari_800xl/eclaireXL_ITX/build_A4EBArom/sfl/">
+ date="2024.09.20.22:31:56"
+ outputDirectory="/home/markw/fpga/svn/repo/branches/trunkv37/atari_800xl/vampire_atari/sfl/">
  <perimeter>
   <parameter
      name="AUTO_GENERATION_ID"
@@ -24,7 +24,7 @@
   <parameter
      name="AUTO_DEVICE"
      type="String"
-     defaultValue="5CEBA4F23C8"
+     defaultValue="5CEFA5F23C8"
      onHdl="0"
      affectsHdl="1" />
   <parameter
@@ -84,34 +84,43 @@
  </perimeter>
  <entity
    path=""
-   parameterizationKey="sfl:1.0:AUTO_DEVICE=5CEBA4F23C8,AUTO_DEVICE_FAMILY=Cyclone V,AUTO_DEVICE_SPEEDGRADE=8,AUTO_GENERATION_ID=1518386716,AUTO_UNIQUE_ID=(altera_serial_flash_loader:17.0:ENABLE_QUAD_SPI_SUPPORT=true,ENABLE_SHARED_ACCESS=ON,ENHANCED_MODE=true,INTENDED_DEVICE_FAMILY=Cyclone V,NCSO_WIDTH=1,gui_shared_access=true)"
+   parameterizationKey="sfl:1.0:AUTO_DEVICE=5CEFA5F23C8,AUTO_DEVICE_FAMILY=Cyclone V,AUTO_DEVICE_SPEEDGRADE=8,AUTO_GENERATION_ID=1726864315,AUTO_UNIQUE_ID=(altera_serial_flash_loader:23.1:ENABLE_QUAD_SPI_SUPPORT=true,ENABLE_SHARED_ACCESS=ON,ENHANCED_MODE=true,INTENDED_DEVICE_FAMILY=Cyclone V,NCSO_WIDTH=1,gui_shared_access=true(altera_serial_flash_loader:23.1:CLOCK_TYPE=0,DEVICE_FAMILY=Cyclone V,ENA_REGISTER_MODE=1,GUI_USE_ENA=true,NUMBER_OF_CLOCKS=1,USE_GLITCH_FREE_SWITCH_OVER_IMPLEMENTATION=false(altclkctrl:23.1:CLOCK_TYPE=0,DEVICE_FAMILY=Cyclone V,ENA_REGISTER_MODE=1,GUI_USE_ENA=true,NUMBER_OF_CLOCKS=1,USE_GLITCH_FREE_SWITCH_OVER_IMPLEMENTATION=false)))"
    instancePathKey="sfl"
    kind="sfl"
    version="1.0"
    name="sfl">
-  <parameter name="AUTO_GENERATION_ID" value="1518386716" />
-  <parameter name="AUTO_DEVICE" value="5CEBA4F23C8" />
+  <parameter name="AUTO_GENERATION_ID" value="1726864315" />
+  <parameter name="AUTO_DEVICE" value="5CEFA5F23C8" />
   <parameter name="AUTO_DEVICE_FAMILY" value="Cyclone V" />
   <parameter name="AUTO_UNIQUE_ID" value="" />
   <parameter name="AUTO_DEVICE_SPEEDGRADE" value="8" />
   <generatedFiles>
    <file
-       path="/home/markw/fpga/svn/repo/branches/eclaireitx/atari_800xl/eclaireXL_ITX/build_A4EBArom/sfl/synthesis/sfl.vhd"
+       path="/home/markw/fpga/svn/repo/branches/trunkv37/atari_800xl/vampire_atari/sfl/synthesis/sfl.vhd"
        type="VHDL" />
   </generatedFiles>
   <childGeneratedFiles>
    <file
-       path="/home/markw/fpga/svn/repo/branches/eclaireitx/atari_800xl/eclaireXL_ITX/build_A4EBArom/sfl/synthesis/submodules/altera_serial_flash_loader.v"
+       path="/home/markw/fpga/svn/repo/branches/trunkv37/atari_800xl/vampire_atari/sfl/synthesis/submodules/altera_serial_flash_loader.v"
+       type="VERILOG"
+       attributes="" />
+   <file
+       path="/home/markw/fpga/svn/repo/branches/trunkv37/atari_800xl/vampire_atari/sfl/synthesis/submodules/altclkctrl_inst.vhd"
+       type="VHDL" />
+   <file
+       path="/home/markw/fpga/svn/repo/branches/trunkv37/atari_800xl/vampire_atari/sfl/synthesis/submodules/sfl_serial_flash_loader_0_altclkctrl_inst_altclkctrl_inst.v"
        type="VERILOG"
        attributes="" />
   </childGeneratedFiles>
   <sourceFiles>
    <file
-       path="/home/markw/fpga/svn/repo/branches/eclaireitx/atari_800xl/eclaireXL_ITX/build_A4EBArom/sfl.qsys" />
+       path="/home/markw/fpga/svn/repo/branches/trunkv37/atari_800xl/vampire_atari/sfl.qsys" />
   </sourceFiles>
   <childSourceFiles>
    <file
-       path="/home/markw/intelFPGA_lite/17.0/ip/altera/altera_serial_flash_loader/altera_serial_flash_loader_hw.tcl" />
+       path="/home/markw/intelFPGA_lite/23.1std/ip/altera/altera_serial_flash_loader/altera_serial_flash_loader_hw.tcl" />
+   <file
+       path="/home/markw/intelFPGA_lite/23.1std/ip/altera/megafunctions/altclkctrl/altclkctrl_hw.tcl" />
   </childSourceFiles>
   <messages>
    <message level="Debug" culprit="sfl">queue size: 0 starting:sfl "sfl"</message>
@@ -130,15 +139,24 @@
    <message level="Debug" culprit="sfl"><![CDATA["<b>sfl</b>" reuses <b>altera_serial_flash_loader</b> "<b>submodules/altera_serial_flash_loader</b>"]]></message>
    <message level="Debug" culprit="sfl">queue size: 0 starting:altera_serial_flash_loader "submodules/altera_serial_flash_loader"</message>
    <message level="Info" culprit="serial_flash_loader_0">generating top-level entity altera_serial_flash_loader</message>
+   <message level="Info" culprit="altclkctrl_inst">"Generating: altclkctrl_inst"</message>
+   <message level="Debug" culprit="serial_flash_loader_0"><![CDATA["<b>serial_flash_loader_0</b>" reuses <b>altera_serial_flash_loader</b> "<b>submodules/altclkctrl_inst</b>"]]></message>
    <message level="Info" culprit="serial_flash_loader_0"><![CDATA["<b>sfl</b>" instantiated <b>altera_serial_flash_loader</b> "<b>serial_flash_loader_0</b>"]]></message>
+   <message level="Debug" culprit="sfl">queue size: 0 starting:altera_serial_flash_loader "submodules/altclkctrl_inst"</message>
+   <message level="Debug" culprit="altclkctrl_inst"><![CDATA["<b>altclkctrl_inst</b>" reuses <b>altclkctrl</b> "<b>submodules/sfl_serial_flash_loader_0_altclkctrl_inst_altclkctrl_inst</b>"]]></message>
+   <message level="Info" culprit="altclkctrl_inst"><![CDATA["<b>serial_flash_loader_0</b>" instantiated <b>altera_serial_flash_loader</b> "<b>altclkctrl_inst</b>"]]></message>
+   <message level="Debug" culprit="sfl">queue size: 0 starting:altclkctrl "submodules/sfl_serial_flash_loader_0_altclkctrl_inst_altclkctrl_inst"</message>
+   <message level="Info" culprit="altclkctrl_inst">Generating top-level entity sfl_serial_flash_loader_0_altclkctrl_inst_altclkctrl_inst.</message>
+   <message level="Debug" culprit="altclkctrl_inst">Current quartus bindir: /home/markw/intelFPGA_lite/23.1std/quartus/linux64/.</message>
+   <message level="Info" culprit="altclkctrl_inst"><![CDATA["<b>altclkctrl_inst</b>" instantiated <b>altclkctrl</b> "<b>altclkctrl_inst</b>"]]></message>
   </messages>
  </entity>
  <entity
    path="submodules/"
-   parameterizationKey="altera_serial_flash_loader:17.0:ENABLE_QUAD_SPI_SUPPORT=true,ENABLE_SHARED_ACCESS=ON,ENHANCED_MODE=true,INTENDED_DEVICE_FAMILY=Cyclone V,NCSO_WIDTH=1,gui_shared_access=true"
+   parameterizationKey="altera_serial_flash_loader:23.1:ENABLE_QUAD_SPI_SUPPORT=true,ENABLE_SHARED_ACCESS=ON,ENHANCED_MODE=true,INTENDED_DEVICE_FAMILY=Cyclone V,NCSO_WIDTH=1,gui_shared_access=true(altera_serial_flash_loader:23.1:CLOCK_TYPE=0,DEVICE_FAMILY=Cyclone V,ENA_REGISTER_MODE=1,GUI_USE_ENA=true,NUMBER_OF_CLOCKS=1,USE_GLITCH_FREE_SWITCH_OVER_IMPLEMENTATION=false(altclkctrl:23.1:CLOCK_TYPE=0,DEVICE_FAMILY=Cyclone V,ENA_REGISTER_MODE=1,GUI_USE_ENA=true,NUMBER_OF_CLOCKS=1,USE_GLITCH_FREE_SWITCH_OVER_IMPLEMENTATION=false))"
    instancePathKey="sfl:.:serial_flash_loader_0"
    kind="altera_serial_flash_loader"
-   version="17.0"
+   version="23.1"
    name="altera_serial_flash_loader">
   <parameter name="ENABLE_SHARED_ACCESS" value="ON" />
   <parameter name="ENABLE_QUAD_SPI_SUPPORT" value="true" />
@@ -148,21 +166,114 @@
   <parameter name="INTENDED_DEVICE_FAMILY" value="Cyclone V" />
   <generatedFiles>
    <file
-       path="/home/markw/fpga/svn/repo/branches/eclaireitx/atari_800xl/eclaireXL_ITX/build_A4EBArom/sfl/synthesis/submodules/altera_serial_flash_loader.v"
+       path="/home/markw/fpga/svn/repo/branches/trunkv37/atari_800xl/vampire_atari/sfl/synthesis/submodules/altera_serial_flash_loader.v"
+       type="VERILOG"
+       attributes="" />
+  </generatedFiles>
+  <childGeneratedFiles>
+   <file
+       path="/home/markw/fpga/svn/repo/branches/trunkv37/atari_800xl/vampire_atari/sfl/synthesis/submodules/altclkctrl_inst.vhd"
+       type="VHDL" />
+   <file
+       path="/home/markw/fpga/svn/repo/branches/trunkv37/atari_800xl/vampire_atari/sfl/synthesis/submodules/sfl_serial_flash_loader_0_altclkctrl_inst_altclkctrl_inst.v"
+       type="VERILOG"
+       attributes="" />
+  </childGeneratedFiles>
+  <sourceFiles>
+   <file
+       path="/home/markw/intelFPGA_lite/23.1std/ip/altera/altera_serial_flash_loader/altera_serial_flash_loader_hw.tcl" />
+  </sourceFiles>
+  <childSourceFiles>
+   <file
+       path="/home/markw/intelFPGA_lite/23.1std/ip/altera/megafunctions/altclkctrl/altclkctrl_hw.tcl" />
+  </childSourceFiles>
+  <instantiator instantiator="sfl" as="serial_flash_loader_0" />
+  <messages>
+   <message level="Debug" culprit="sfl">queue size: 0 starting:altera_serial_flash_loader "submodules/altera_serial_flash_loader"</message>
+   <message level="Info" culprit="serial_flash_loader_0">generating top-level entity altera_serial_flash_loader</message>
+   <message level="Info" culprit="altclkctrl_inst">"Generating: altclkctrl_inst"</message>
+   <message level="Debug" culprit="serial_flash_loader_0"><![CDATA["<b>serial_flash_loader_0</b>" reuses <b>altera_serial_flash_loader</b> "<b>submodules/altclkctrl_inst</b>"]]></message>
+   <message level="Info" culprit="serial_flash_loader_0"><![CDATA["<b>sfl</b>" instantiated <b>altera_serial_flash_loader</b> "<b>serial_flash_loader_0</b>"]]></message>
+   <message level="Debug" culprit="sfl">queue size: 0 starting:altera_serial_flash_loader "submodules/altclkctrl_inst"</message>
+   <message level="Debug" culprit="altclkctrl_inst"><![CDATA["<b>altclkctrl_inst</b>" reuses <b>altclkctrl</b> "<b>submodules/sfl_serial_flash_loader_0_altclkctrl_inst_altclkctrl_inst</b>"]]></message>
+   <message level="Info" culprit="altclkctrl_inst"><![CDATA["<b>serial_flash_loader_0</b>" instantiated <b>altera_serial_flash_loader</b> "<b>altclkctrl_inst</b>"]]></message>
+   <message level="Debug" culprit="sfl">queue size: 0 starting:altclkctrl "submodules/sfl_serial_flash_loader_0_altclkctrl_inst_altclkctrl_inst"</message>
+   <message level="Info" culprit="altclkctrl_inst">Generating top-level entity sfl_serial_flash_loader_0_altclkctrl_inst_altclkctrl_inst.</message>
+   <message level="Debug" culprit="altclkctrl_inst">Current quartus bindir: /home/markw/intelFPGA_lite/23.1std/quartus/linux64/.</message>
+   <message level="Info" culprit="altclkctrl_inst"><![CDATA["<b>altclkctrl_inst</b>" instantiated <b>altclkctrl</b> "<b>altclkctrl_inst</b>"]]></message>
+  </messages>
+ </entity>
+ <entity
+   path="submodules/"
+   parameterizationKey="altera_serial_flash_loader:23.1:CLOCK_TYPE=0,DEVICE_FAMILY=Cyclone V,ENA_REGISTER_MODE=1,GUI_USE_ENA=true,NUMBER_OF_CLOCKS=1,USE_GLITCH_FREE_SWITCH_OVER_IMPLEMENTATION=false(altclkctrl:23.1:CLOCK_TYPE=0,DEVICE_FAMILY=Cyclone V,ENA_REGISTER_MODE=1,GUI_USE_ENA=true,NUMBER_OF_CLOCKS=1,USE_GLITCH_FREE_SWITCH_OVER_IMPLEMENTATION=false)"
+   instancePathKey="sfl:.:serial_flash_loader_0:.:altclkctrl_inst"
+   kind="altera_serial_flash_loader"
+   version="23.1"
+   name="altclkctrl_inst">
+  <parameter name="NUMBER_OF_CLOCKS" value="1" />
+  <parameter name="USE_GLITCH_FREE_SWITCH_OVER_IMPLEMENTATION" value="false" />
+  <parameter name="GUI_USE_ENA" value="true" />
+  <parameter name="DEVICE_FAMILY" value="Cyclone V" />
+  <parameter name="ENA_REGISTER_MODE" value="1" />
+  <parameter name="CLOCK_TYPE" value="0" />
+  <generatedFiles>
+   <file
+       path="/home/markw/fpga/svn/repo/branches/trunkv37/atari_800xl/vampire_atari/sfl/synthesis/submodules/altclkctrl_inst.vhd"
+       type="VHDL" />
+  </generatedFiles>
+  <childGeneratedFiles>
+   <file
+       path="/home/markw/fpga/svn/repo/branches/trunkv37/atari_800xl/vampire_atari/sfl/synthesis/submodules/sfl_serial_flash_loader_0_altclkctrl_inst_altclkctrl_inst.v"
+       type="VERILOG"
+       attributes="" />
+  </childGeneratedFiles>
+  <sourceFiles/>
+  <childSourceFiles>
+   <file
+       path="/home/markw/intelFPGA_lite/23.1std/ip/altera/megafunctions/altclkctrl/altclkctrl_hw.tcl" />
+  </childSourceFiles>
+  <instantiator instantiator="altera_serial_flash_loader" as="altclkctrl_inst" />
+  <messages>
+   <message level="Debug" culprit="sfl">queue size: 0 starting:altera_serial_flash_loader "submodules/altclkctrl_inst"</message>
+   <message level="Debug" culprit="altclkctrl_inst"><![CDATA["<b>altclkctrl_inst</b>" reuses <b>altclkctrl</b> "<b>submodules/sfl_serial_flash_loader_0_altclkctrl_inst_altclkctrl_inst</b>"]]></message>
+   <message level="Info" culprit="altclkctrl_inst"><![CDATA["<b>serial_flash_loader_0</b>" instantiated <b>altera_serial_flash_loader</b> "<b>altclkctrl_inst</b>"]]></message>
+   <message level="Debug" culprit="sfl">queue size: 0 starting:altclkctrl "submodules/sfl_serial_flash_loader_0_altclkctrl_inst_altclkctrl_inst"</message>
+   <message level="Info" culprit="altclkctrl_inst">Generating top-level entity sfl_serial_flash_loader_0_altclkctrl_inst_altclkctrl_inst.</message>
+   <message level="Debug" culprit="altclkctrl_inst">Current quartus bindir: /home/markw/intelFPGA_lite/23.1std/quartus/linux64/.</message>
+   <message level="Info" culprit="altclkctrl_inst"><![CDATA["<b>altclkctrl_inst</b>" instantiated <b>altclkctrl</b> "<b>altclkctrl_inst</b>"]]></message>
+  </messages>
+ </entity>
+ <entity
+   path="submodules/"
+   parameterizationKey="altclkctrl:23.1:CLOCK_TYPE=0,DEVICE_FAMILY=Cyclone V,ENA_REGISTER_MODE=1,GUI_USE_ENA=true,NUMBER_OF_CLOCKS=1,USE_GLITCH_FREE_SWITCH_OVER_IMPLEMENTATION=false"
+   instancePathKey="sfl:.:serial_flash_loader_0:.:altclkctrl_inst:.:altclkctrl_inst"
+   kind="altclkctrl"
+   version="23.1"
+   name="sfl_serial_flash_loader_0_altclkctrl_inst_altclkctrl_inst">
+  <parameter name="NUMBER_OF_CLOCKS" value="1" />
+  <parameter name="USE_GLITCH_FREE_SWITCH_OVER_IMPLEMENTATION" value="false" />
+  <parameter name="GUI_USE_ENA" value="true" />
+  <parameter name="DEVICE_FAMILY" value="Cyclone V" />
+  <parameter name="ENA_REGISTER_MODE" value="1" />
+  <parameter name="CLOCK_TYPE" value="0" />
+  <generatedFiles>
+   <file
+       path="/home/markw/fpga/svn/repo/branches/trunkv37/atari_800xl/vampire_atari/sfl/synthesis/submodules/sfl_serial_flash_loader_0_altclkctrl_inst_altclkctrl_inst.v"
        type="VERILOG"
        attributes="" />
   </generatedFiles>
   <childGeneratedFiles/>
   <sourceFiles>
    <file
-       path="/home/markw/intelFPGA_lite/17.0/ip/altera/altera_serial_flash_loader/altera_serial_flash_loader_hw.tcl" />
+       path="/home/markw/intelFPGA_lite/23.1std/ip/altera/megafunctions/altclkctrl/altclkctrl_hw.tcl" />
   </sourceFiles>
   <childSourceFiles/>
-  <instantiator instantiator="sfl" as="serial_flash_loader_0" />
+  <instantiator instantiator="altclkctrl_inst" as="altclkctrl_inst" />
   <messages>
-   <message level="Debug" culprit="sfl">queue size: 0 starting:altera_serial_flash_loader "submodules/altera_serial_flash_loader"</message>
-   <message level="Info" culprit="serial_flash_loader_0">generating top-level entity altera_serial_flash_loader</message>
-   <message level="Info" culprit="serial_flash_loader_0"><![CDATA["<b>sfl</b>" instantiated <b>altera_serial_flash_loader</b> "<b>serial_flash_loader_0</b>"]]></message>
+   <message level="Debug" culprit="sfl">queue size: 0 starting:altclkctrl "submodules/sfl_serial_flash_loader_0_altclkctrl_inst_altclkctrl_inst"</message>
+   <message level="Info" culprit="altclkctrl_inst">Generating top-level entity sfl_serial_flash_loader_0_altclkctrl_inst_altclkctrl_inst.</message>
+   <message level="Debug" culprit="altclkctrl_inst">Current quartus bindir: /home/markw/intelFPGA_lite/23.1std/quartus/linux64/.</message>
+   <message level="Info" culprit="altclkctrl_inst"><![CDATA["<b>altclkctrl_inst</b>" instantiated <b>altclkctrl</b> "<b>altclkctrl_inst</b>"]]></message>
   </messages>
  </entity>
 </deploy>
