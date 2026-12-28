@@ -10,6 +10,19 @@ die "Usage: $0 [variant regex] [jobs]\n" unless ($jobs =~ /^[1-9][0-9]*$/);
 $| = 1;
 my $running = 0;
 
+# The core and the parts it uses are shared, in the atari_xl_fpga_common submodule. Only the board is here.
+my $common = "../../common/rtl";
+my $core = "$common/pokeymax";
+my @common_files = (
+	"components/complete_address_decoder.vhdl",
+	"components/delay_line.vhdl",
+	"components/latch_delay_line.vhdl",
+	"components/synchronizer.vhdl",
+	"components/syncreset_enable_divider.vhd",
+	"a8core/enable_divider.vhdl",
+	"a8core/wide_delay_line.vhdl");
+die "$core is missing: run git submodule update --init" unless (-e "$core/pokeymax_core.vhdl");
+
 my $name="eclaireXL";
 
 #Added like this to the generated qsf
@@ -1440,6 +1453,11 @@ foreach my $typeboard (sort keys %variants)
 	
 			`rm -rf $dir`;
 			mkdir $dir;
+			`cp $core/*.vhd* $dir`;
+			foreach my $file (@common_files)
+			{
+				`cp $common/$file $dir`;
+			}
 			`cp *.vhd* $dir`;
 			`cp iox_glue$board.vhdl $dir/iox_glue.vhdl 2> /dev/null`;
 	
@@ -1455,12 +1473,11 @@ foreach my $typeboard (sort keys %variants)
 			`cp -r lvds* $dir`;
 			`cp -r paddle* $dir`;
 			`cp -r flash_$fpgasize/flash* $dir 2> /dev/null`;
-			`cp -r PSG $dir`;
-			`cp -r SID $dir`;
-			`cp -r AMY $dir`;
-			`cp -r pokey $dir`;
-			`cp -r sample $dir`;
-			`cp -r covox $dir`;
+			foreach my $part ("PSG", "SID", "AMY", "pokey", "sample", "covox")
+			{
+				`cp -r $core/$part $dir`;
+			}
+			`cp -r sample $dir`; # the board's sample RAM, beside the core's sample engine
 			`cp -r sigma_delta $dir`;
 			`cp -r *.bin $dir`;
 			`cp -r fir_*vhdl $dir`;
