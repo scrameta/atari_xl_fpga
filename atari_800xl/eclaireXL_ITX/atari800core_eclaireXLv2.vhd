@@ -22,7 +22,13 @@ ENTITY atari800core_eclaireXL IS
 		-- For initial port may help to have no
 		internal_rom : integer := 1;  -- if 0 expects it in sdram,is 1:16k os+basic, is 2:... TODO
 		internal_ram : integer := 16384;  -- at start of memory map
-		sid : integer := 0
+		sid : integer := 0;
+		quad : integer := 0; -- the rest of PokeyMAX, see atari800core
+		psg : integer := 0;
+		sample : integer := 0;
+		copper : integer := 0;
+		sio_fifo : integer := 0;
+		audio_routing : integer := 0
 	);
 	PORT
 	(
@@ -1067,7 +1073,15 @@ atari800 : entity work.atari800core
 		palette => 0,
 		internal_ram => internal_ram,
 		freezer_debug => 1,
-		sid => sid
+		sid => sid,
+		quad => quad,
+		psg => psg,
+		sample => sample,
+		copper => copper,
+		sample_ram_fast_bits => 11*copper, -- 2K in block RAM for the copper
+		sio_fifo => sio_fifo,
+		audio_routing => audio_routing,
+		pokeymax_version => "ECLAIRXL"
 	)
 	PORT MAP
 	(

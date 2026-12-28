@@ -67,7 +67,8 @@ foreach my $variant (sort keys %variants)
 	`mkdir $dir/common/components`;
 	`mkdir $dir/common/zpu`;
 	`cp ../common/rtl/a8core/* ./$dir/common/a8core`;
-	`cp ../common/rtl/pokeymax/pokey/pokey.vhdl ../common/rtl/pokeymax/pokey/pokey_[!m]*.vhdl ./$dir/common/a8core`;
+	`cp -r ../common/rtl/pokeymax ./$dir/common`;
+	`rm -r ./$dir/common/pokeymax/tb_* ./$dir/common/pokeymax/SID/investigation ./$dir/common/pokeymax/AMY/amy1_core_flat.vhd ./$dir/common/pokeymax/AMY/amy1_dpram_sim.vhd`;
 	`rm ./$dir/common/a8core/atari800core_helloworld.vhd`;
 	`rm ./$dir/common/a8core/atari800nx_core_simple_sdram.vhd`;
 	`rm ./$dir/common/a8core/atari800xl.vhd`;
@@ -81,7 +82,7 @@ foreach my $variant (sort keys %variants)
 	`cp ./svideo/* ./$dir/svideo`;
 
 	chdir $dir;
-	`../makeqsf ../atari800core.qsf ./svideo ./common/a8core ./common/components ./common/zpu ./common/components/usbhostslave`;
+	`../makeqsf ../atari800core.qsf ./svideo ./common/a8core ./common/pokeymax ./common/pokeymax/*/ ./common/components ./common/zpu ./common/components/usbhostslave`;
 
 	foreach my $key (sort keys %{$variants{$variant}})
 	{
