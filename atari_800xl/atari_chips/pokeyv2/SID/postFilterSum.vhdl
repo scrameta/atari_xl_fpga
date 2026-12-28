@@ -30,6 +30,13 @@ END SID_postFilterSum;
 ARCHITECTURE vhdl OF SID_postFilterSum IS
 	signal out_reg: signed(15 downto 0);
 	signal out_next: signed(15 downto 0);	
+
+	-- One adder, used in turn: low pass, band pass, high pass and direct, then the volume.
+	-- The filter moves very little in the 5 clocks that takes.
+	signal acc_reg: signed(17 downto 0);
+	signal acc_next: signed(17 downto 0);
+	signal phase_reg: unsigned(2 downto 0);
+	signal phase_next: unsigned(2 downto 0);
 	
 	function saturate(input : signed(17 downto 0)) return signed is
    		 variable ret : signed(15 downto 0);
@@ -49,34 +56,54 @@ BEGIN
 	begin
 		if (reset_n = '0') then
 			out_reg <= (others=>'0');
+			acc_reg <= (others=>'0');
+			phase_reg <= (others=>'0');
 		elsif (clk'event and clk='1') then
 			out_reg <= out_next;
+			acc_reg <= acc_next;
+			phase_reg <= phase_next;
 		end if;
 	end process;
 	
-	-- next state
-	process(direct,filter_lp,filter_bp,filter_hp,filter_sel,volume)
-		variable sum : signed(17 downto 0);
-		variable post_volume : unsigned(35 downto 0);
+	-- next state: sum
+	process(direct,filter_lp,filter_bp,filter_hp,filter_sel,acc_reg,phase_reg)
+		variable addend : signed(17 downto 0);
+		variable use_addend : std_logic;
+	begin
+		acc_next <= acc_reg;
+		phase_next <= phase_reg+1;
 
-		variable filter_sel0ext : signed(17 downto 0);
-		variable filter_sel1ext : signed(17 downto 0);
-		variable filter_sel2ext : signed(17 downto 0);
+		addend := resize(direct,18);
+		use_addend := '1';
 
+		case phase_reg(1 downto 0) is
+		when "00" =>
+			addend := filter_lp;
+			use_addend := filter_sel(0);
+		when "01" =>
+			addend := filter_bp;
+			use_addend := filter_sel(1);
+		when "10" =>
+			addend := filter_hp;
+			use_addend := filter_sel(2);
+		when others =>
+		end case;
+
+		if (phase_reg(2)='1') then -- the sum is taken now
+			phase_next <= (others=>'0');
+			acc_next <= (others=>'0');
+		elsif (use_addend='1') then
+			acc_next <= acc_reg + addend;
+		end if;
+	end process;
+
+	-- next state: volume
+	process(out_reg,acc_reg,phase_reg,volume)
 		variable volume_adj : signed(7 downto 0);
 
 		variable mult_res : signed(26 downto 0);
-		variable mult_res_saturated : signed(21 downto 6);
 	begin
-		filter_sel0ext := (others=>filter_sel(0));
-		filter_sel1ext := (others=>filter_sel(1));
-		filter_sel2ext := (others=>filter_sel(2));
-
-		sum := 
-			   resize(filter_lp and filter_sel0ext,18) +
-			   resize(filter_bp and filter_sel1ext,18) +
-			   resize(filter_hp and filter_sel2ext,18) +
-			   resize(direct,18);
+		out_next <= out_reg;
 
 		--sum(filter_lp+filter+bp+filter_hp) -> up to 75%
 		--direct -> up to 75%
@@ -84,9 +111,10 @@ BEGIN
 		volume_adj:= signed("00"&volume&"00") + signed("0000"&volume);
 
 		-- Then apply volume
-		mult_res := sum * resize(volume_adj,9);
-		mult_res_saturated := saturate(mult_res(23 downto 6));
-		out_next <= mult_res_saturated(21 downto 6);
+		mult_res := acc_reg * resize(volume_adj,9);
+		if (phase_reg(2)='1') then
+			out_next <= saturate(mult_res(23 downto 6));
+		end if;
 	end process;	
 
 	-- output

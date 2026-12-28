@@ -25,7 +25,8 @@ unsigned char col2()
 #define CORE_DIVIDE 2
 #define CORE_RESTRICT 3
 #define CORE_PHI 4
-#define CORE_MAX 4
+#define CORE_ADC 5
+#define CORE_MAX 5
 
 #define CORE_GTIA 101
 #define CORE_OUTPUT 100
@@ -36,6 +37,9 @@ unsigned char col2()
 #define SID_MAX 3
 
 #define SID_TYPE 100
+
+// lines of the SID section with a setting for each SID
+#define SID_TWO_COLS(line) ((line)==SID_TYPE2 || (line)==SID_EXT)
 
 #define PRESS_UP 145		
 #define PRESS_DOWN 17
@@ -68,7 +72,8 @@ unsigned char col2()
 #define CORE_PHI 6
 #define CORE_ADC 7
 #define CORE_SIO_DATA 8
-#define CORE_MAX 8
+#define CORE_SIO_FIFO 9
+#define CORE_MAX 9
 
 #define SID_TYPE 1
 #define SID_MAX 1
@@ -76,6 +81,8 @@ unsigned char col2()
 #define SID_TYPE2 100
 #define SID_AUTO 101
 #define SID_EXT 102
+
+#define SID_TWO_COLS(line) ((line)==SID_TYPE)
 
 #define PRESS_UP '-'
 #define PRESS_DOWN '='
@@ -94,11 +101,23 @@ unsigned char col2()
 #define PSG_ENVELOPE 3
 #define PSG_VOLUME 4 
 #define PSG_MAX 4
+
+#ifndef SIDMAX
+// SIO receive FIFO: $D217 bit 7 is 0 when CAPABILITY2 is at $D220, whose bit 3 is the FIFO
+unsigned char has_sio_fifo()
+{
+	return ((config[7]&0x80) == 0) && ((config[16]&0x08) == 0x08);
+}
+#endif
+
 unsigned char mode_maxline(unsigned char mode)
 {
 	switch (mode)
 	{
 		case MODE_CORE:
+#ifndef SIDMAX
+			if (!has_sio_fifo()) return CORE_MAX-1;
+#endif
 			return CORE_MAX;
 		case MODE_POKEY:
 			return POKEY_MAX;
@@ -397,18 +416,22 @@ void renderLine(unsigned long * flash1, unsigned long * flash2, unsigned char mo
             revers(activeLine==CORE_PHI);
             cprintf("PHI2->1MHz    : %s",((val&32)==32) ? "PAL (5/9)" : "NTSC (4/7)");
     	break;
-#ifndef SIDMAX
 	case CORE_ADC:
             revers(activeLine==CORE_ADC);
             val = ((*flash1)>>20)&0x3;
 	    if (val == 3) val = 4;
             cprintf("ADC volume    : %dx",val);
 	break;
+#ifndef SIDMAX
 	case CORE_SIO_DATA:
             revers(activeLine==CORE_SIO_DATA);
             val = ((*flash1)>>22)&0x3;
 	    if (val == 3) val = 4;
             cprintf("SIO DATA vol  : %dx",val);
+	break;
+	case CORE_SIO_FIFO:
+            revers(activeLine==CORE_SIO_FIFO);
+            cprintf("SIO FIFO      : %s",((val&64)==64) ? "Off" : "On (divisor 0-15)");
 	break;
 #endif
         }
@@ -623,7 +646,7 @@ void render(unsigned long * flash1, unsigned long * flash2, unsigned char mode, 
 	    clrscr();
 	    //textcolor(0xa);
 	    chline(40);
-	    cprintf(PRODUCT " config v1.6 ");
+	    cprintf(PRODUCT " config v1.7 ");
             cprintf(" Core:");
             for (i=0;i!=8;++i)
             {
@@ -743,11 +766,16 @@ void changeValue(unsigned long * flash1, unsigned long * flash2, unsigned char m
 	    mask = 3;
 	    max = 3;
     	    break;
+#ifndef SIDMAX
         case CORE_SIO_DATA:
     	    shift = 22;
 	    mask = 3;
 	    max = 3;
     	    break;
+        case CORE_SIO_FIFO:
+    	    shift = 6; // 0=on, 1=off
+    	    break;
+#endif
         }
         break;	    
     case MODE_POKEY:
@@ -851,12 +879,19 @@ void applyConfig(unsigned long flash1, unsigned long flash2)
 	config[7] = (flash2>>8)&0xff;
 	config[8] = (flash2>>16)&0xff;
 	config[9] = (flash2>>24)&0xff;
+#ifndef SIDMAX
+	// the core sets the border when the setting changes; write it too, in case software changed it since
+	if (has_sio_fifo())
+		config[10] = (flash1&0x40) ? 0x00 : 0x10;
+#endif
 //	                                   SATURATE_NEXT <= flash_do(0);
 //                                        -- 1 reserved...
 //                                CHANNEL_MODE_NEXT <= flash_do(2);
 //                                IRQ_EN_NEXT <= flash_do(3);
 //                                DETECT_RIGHT_NEXT <= flash_do(4);
-//                                        -- 5-7 reserved
+//                                PAL_NEXT <= flash_do(5);
+//                                SIO_FIFO_OFF_NEXT <= flash_do(6);
+//                                        -- 7 reserved
 //                                POST_DIVIDE_NEXT <= flash_do(15 downto 8);
 //                                GTIA_ENABLE_NEXT <= flash_do(19 downto 16);
 //                                ADC_VOLUME_NEXT <= flash_do_slow(21 downto 20);
@@ -1298,6 +1333,9 @@ int main (void)
 	    (((unsigned long)config[0]));
     flash2 =
 	    (((unsigned long) config[9])<<24) |
+#ifdef SIDMAX
+	    (((unsigned long) config[8])<<16) | // SID ext and detect
+#endif
 	    (((unsigned long) config[7])<<8) |
 	    ((unsigned long) config[6]);
 
@@ -1340,7 +1378,7 @@ int main (void)
 		break;
         case PRESS_RIGHT:
 		col =col+1;
-    		if (mode==4 && line==SID_TYPE)
+    		if (mode==MODE_SID && SID_TWO_COLS(line))
 		{
 			if (col>1)
 				col =1;

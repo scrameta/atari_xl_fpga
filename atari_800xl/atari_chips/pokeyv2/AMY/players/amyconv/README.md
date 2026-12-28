@@ -1,7 +1,8 @@
 # AMY versions of Atari classics
 
 Atari classics rearranged for AMY from their ASMA SAP files and played from a VBI through the
-PokeyMAX AMY note engine (Rev C, 8.192 MHz). There are three XEX files, one per tune set, because
+PokeyMAX **copper note engine** (AMY Rev C, 8.192 MHz): a copper++ program in the sample RAM that
+does exactly what the AMY note engine did. There are four XEX files, one per tune set, because
 each set's event streams fill the 6502's memory:
 
 | XEX | Tunes |
@@ -16,10 +17,44 @@ start). The screen goes white while the player runs, so its share of each frame 
 band. A new tune starts from silence (every harmonic jumps to 0, then two quiet frames); at its
 end a tune loops with the voices carrying on.
 
-Needs the engine (`ENGINE => true`) with the Rev C engine extensions (`revc_engine.patch`), the
-AMY Rev C at 8.192 MHz (`STEP_NUM / STEP_DEN = 3 / 7`, `ENGINE_UNIT_LOG2 = 15`) and AMY at `$D2C0`.
-It uses the engine's 8 voices × 8 harmonics and INDIVIDUAL output (voices 0 1 3 6 7 left, 0 2 4 5 6
-right).
+Needs the copper with copper++ (spec v0.14) in the sample engine, 64 KiB sample RAM, the AMY Rev C
+at 8.192 MHz (`STEP_NUM / STEP_DEN = 3 / 7`) and AMY at `$D2C0`. It uses 8 voices × 8 harmonics and
+INDIVIDUAL output (voices 0 1 3 6 7 left, 0 2 4 5 6 right).
+
+## Files
+
+- `src/amyconv.s`: the player, all of its 6502 source. The tunes and the note engine's constants are included from `build/`.
+- `tools/`: the converter, from a SAP or MOD to the player's event stream. The scripts named below are here.
+- `songs/`: what it converts: the SAP files from ASMA (`asma/`) and the module.
+- `tests/`: `copbench.py` and `latchbench.py`, see Checks.
+
+## The copper note engine
+
+Each XEX starts with a load segment that puts the set's copper note engine into the sample RAM at
+$E000 (`copgen.py` builds it from the set's instruments: entry stubs, tables and the generic engine
+code, 3.3–3.5 KB) and is then overwritten by the player, so the instruments cost the 6502 no memory
+(the player is about 1 KB smaller than with the engine's RAM image). Thread v plays voice v; each
+engine event of the old player is one copper start:
+
+| Stream event | 6502 writes |
+|---|---|
+| note on (`$48+v`, `$68+v`) | note, level, band limit (3 × CPARAM), CADDRL, CSTART |
+| note off, instrument | CADDRL, CSTART |
+| vibrato jump | frequency low and high (2 × CPARAM), CADDRL, CSTART + $80 (a call) |
+
+CADDRL is the entry for the voice's instrument; CADDRH picks the Rev C mode's entries. Before each
+start the player waits for the start latch (CCTRL bit 6).
+
+The player holds each event back for a moment: when the next one is for the same voice and
+instrument, the two go as one start of a combined entry (on the next page of stubs):
+select then on, on then off, two ons with the same band limit (a legato pair: the second note and level as R3, R4), off then on. Otherwise the held
+event goes first. It goes in any case when the stream waits for the next frame. This was meant to save
+the 6502 a wait for the copper to finish the first event, but it isn't needed for that: the player
+never waits without it either (see Checks). The vibrato goes through the copper too: the 6502 can't write the chip while the copper may be in the middle of a command.
+It is a copper call, so the voice's own program goes on: an instrument can have both vibrato and
+retriggers (none does yet; `note_engine/tests/test_vib.py` tests it). Where the
+6502 does write the chip (set-up, the Rev C lock and unlock, a new tune's cut to silence) it stops
+the copper's threads first.
 
 ## Rev C features
 
@@ -154,17 +189,17 @@ clears the engine's ceiling for the voice. The player posts instrument events af
 stream's first frame on every pass for this (it skipped them all when looping).
 
 ```
-./build.sh            # all four sets: convset.inc, ca65/ld65, bench.py (needs cc65, py65, the ASMA tree)
-python3 test_mode.py amyconv.xex build/set1/amyconv.lbl     # the OPTION handler in py65
-python3 preview.py 2 0 on happy_train.wav 60                 # model preview: set, tune, Rev C on/off
+make                  # all four sets, in build/ (needs cc65, py65 and numpy); make install copies them to ../bin
+python3 tests/copbench.py 2 [secs]   # a set's tunes in py65, through the copper model, against the engine version
+python3 tools/preview.py 2 0 on happy_train.wav 60                 # model preview (engine version): set, tune, Rev C on/off
 ```
 
 The screen turns white while the player runs: the VBI only marks the frame, and the main loop
 runs it at VCOUNT 16 (on screen; in the vertical blank the colour would never show).
 
-## Set 4: a ProTracker module (`mod2amy.py`, `mod_instruments.py`, `mod/`)
+## Set 4: a ProTracker module (`mod2amy.py`, `mod_instruments.py`, `tools/mod/`)
 
-DJ Metune's Axel F (`mod/axelf.mod`, 4 channels, 31 samples, 116 BPM) plays from the same player
+DJ Metune's Axel F (`songs/axelf.mod`, 4 channels, 31 samples, 116 BPM) plays from the same player
 and stream format. The conversion works from the module's own data: no hand transcription.
 
 * `mod/modplay.py` plays the module tick by tick (the ProTracker effects it uses: volume slides
@@ -245,9 +280,9 @@ Each instrument group alone in the model, against the module's own samples for i
   first 60 s of pass 1, none in pass 2). It now skips only those of the stream's first frame.
 
 ```
-AMYCONV_SET=4 python3 mod2amy.py                 # event summary
-python3 preview.py 4 0 on axel_f_mod.wav         # model preview
-python3 mod/calib.py OUTDIR 184 "SNARE;KICK"     # per-instrument levels against the module
+AMYCONV_SET=4 python3 tools/mod2amy.py                 # event summary
+python3 tools/preview.py 4 0 on axel_f_mod.wav         # model preview
+python3 tools/mod/calib.py OUTDIR 184 "SNARE;KICK"     # per-instrument levels against the module
 ```
 
 The screen turns white while the player runs: the VBI only marks the frame, and the main loop
@@ -255,15 +290,35 @@ runs it at VCOUNT 16 (on screen; in the vertical blank the colour would never sh
 
 ## Checks
 
-* `build.sh` runs `bench.py` on each set: the player in py65 posts exactly the arrangement's
-  events for every frame of all eight tunes, its vibrato writes match, its engine and extension
-  page uploads match `instruments.py`, and `chip_init` is unchanged. The worst frame is 2,258
-  cycles (20 scanlines), Draconus's first; set 4's is 3,074 (27 scanlines).
-* `test_mode.py` passes for set 4 too (its voice types: v4 and v5 noise, v6 the kick).
-* `test_mode.py`: OPTION off writes the lock, the 8 original voice types and 8 selects with each
-  voice's instrument; on writes the unlock, `EXT_RESET` and the same 8 selects.
-* `preview.py` (Rev C off, through `engine.py` and `render8.py`) matches `build.py`'s render of
-  Warhawk in level (RMS 2,517 against 2,515).
+`copbench.py`: each tune in py65 from `chip_init` on, Rev C on and off, every AMY and copper register
+write logged per frame; the log through the copper model and the AMY model (`copsim.py`), against the
+engine version (the same tune's writes as `preview.py` makes them, through `engine.py`). The whole of
+every tune, Rev C on (off is the same or less):
+
+| Tune | Max cycles/frame | Copper vs engine version | Starts right after one to the same voice |
+|---|---|---|---|
+| Draconus | 3,966 | bit-identical | 42 |
+| Zybex | 2,637 | bit-identical | 1 |
+| Warhawk | 3,409 | bit-identical | 50 |
+| Happy Train | 2,614 | bit-identical | 684 |
+| Axel F | 2,633 | bit-identical | 172 |
+| Bitter Reality | 2,322 | bit-identical | 461 |
+| International Karate | 2,633 | bit-identical | 293 |
+| Jet Set Willy | 2,968 | bit-identical | 64 |
+| Axel F (MOD) | 4,888 | bit-identical | 1,561 |
+
+(Rev C off: the first millisecond differs by the set-up writes only; the audio is bit-identical.)
+The 6502 never waits on the start latch: with the player in py65 against a timed copper model, no
+frame of any tune does, vibrato included, with the events merged or not (`NOMERGE`).
+`copbench.py` can't show this (its latch always reads as free); `latchbench.py` does. After `make`,
+`python3 tests/latchbench.py` runs all nine tunes in full, both ways, and fails if any frame waits (about a
+minute on four cores; `--secs 10` for a quick run). The copper there is a timed model, not the hardware.
+See `sample/copper_programs.md`, section 1.
+
+The player clears its variables at start, so the same writes come out whatever the loader left in
+memory (checked in py65 with the RAM filled with random bytes). Before, `reqx` (OPTION's
+"apply at the next frame") could start non-zero, and the first frame then re-selected every voice from
+an uninitialised `vinst`: copper starts at garbage entries, heard as clicks.
 
 Earlier checks, still valid for set 1:
 
