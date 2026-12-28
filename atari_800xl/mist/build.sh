@@ -48,7 +48,8 @@ foreach my $variant (sort keys %variants)
 	`mkdir $dir/common/components`;
 	`mkdir $dir/common/zpu`;
 	`cp ../common/rtl/a8core/* ./$dir/common/a8core`;
-	`cp ../common/rtl/pokeymax/pokey/pokey.vhdl ../common/rtl/pokeymax/pokey/pokey_[!m]*.vhdl ./$dir/common/a8core`;
+	`cp -r ../common/rtl/pokeymax ./$dir/common`;
+	`rm -r ./$dir/common/pokeymax/tb_* ./$dir/common/pokeymax/AMY/amy1_core_flat.vhd ./$dir/common/pokeymax/AMY/amy1_dpram_sim.vhd`;
 	`cp -r ../common/rtl/components/* ./$dir/common/components`;
 	`mv ./$dir/common/components/*cyclone3/* ./$dir/common/components/`;
 	`cp ../common/rtl/zpu/* ./$dir/common/zpu`;
@@ -59,7 +60,7 @@ foreach my $variant (sort keys %variants)
 	`rm ./$dir/common/a8core/internalromram_simple.vhd`;
 
 	chdir $dir;
-	`../makeqsf ../atari800core.qsf ./common/a8core ./common/components ./common/zpu`;
+	`../makeqsf ../atari800core.qsf ./common/a8core ./common/pokeymax ./common/pokeymax/*/ ./common/components ./common/zpu`;
 
 	foreach my $key (sort keys %{$variants{$variant}})
 	{
