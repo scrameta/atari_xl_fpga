@@ -53,8 +53,8 @@ irq_glue.vhdl
 pia.vhdl
 pokey_countdown_timer.vhdl
 pokey_keyboard_scanner.vhdl
-pokey_mixer_mux.vhdl
-pokey_mixer.vhdl
+pokey_mixer_mux_old.vhdl
+pokey_mixer_old.vhdl
 pokey_noise_filter.vhdl
 pokey.vhdl
 pokey_poly_17_9.vhdl

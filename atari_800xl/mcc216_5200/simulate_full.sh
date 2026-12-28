@@ -28,12 +28,13 @@ if [ ! -e $name.wdb -o "$1" != "-view" ]; then
         cp -p ../tb_full/* .
 
         # copy source files
-	cp `find ../../common/a8core/ -iname "*.vhd"` .
-	cp `find ../../common/a8core/ -iname "*.vhdl"` .
-	cp `find ../../common/components/ -iname "*.vhd"` .
-	cp `find ../../common/components/ -iname "*.vhdl"` .
-	cp `find ../../common/zpu/ -iname "*.vhd"` .
-	cp `find ../../common/zpu/ -iname "*.vhdl"` .
+	cp `find ../../common/rtl/a8core/ -iname "*.vhd"` .
+	cp `find ../../common/rtl/a8core/ -iname "*.vhdl"` .
+	cp ../../common/rtl/pokeymax/pokey/pokey.vhdl ../../common/rtl/pokeymax/pokey/pokey_[!m]*.vhdl .
+	cp `find ../../common/rtl/components/ -iname "*.vhd"` .
+	cp `find ../../common/rtl/components/ -iname "*.vhdl"` .
+	cp `find ../../common/rtl/zpu/ -iname "*.vhd"` .
+	cp `find ../../common/rtl/zpu/ -iname "*.vhdl"` .
 	cp ../atari800core_mcc.vhd .
 	cp ../zpu_rom.vhdl .
 	cp ../sdram_ctrl_3_ports.v .

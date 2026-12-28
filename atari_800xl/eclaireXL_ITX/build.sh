@@ -134,12 +134,13 @@ foreach my $variant (sort keys %variants)
 	`mkdir $dir/svideo`;
  	`mkdir $dir/hdmi`;
 	mkdir "./$dir/common/components/usbhostslave";
-	`cp ../common/components/usbhostslave/trunk/RTL/*/*.v ./$dir/common/components/usbhostslave`;
-	`cp ../common/a8core/* ./$dir/common/a8core`;
-	`cp ../common/a8core/sid8580/* ./$dir/common/a8core/sid8580/`;
-	`cp -r ../common/components/* ./$dir/common/components`;
+	`cp ../common/rtl/components/usbhostslave/trunk/RTL/*/*.v ./$dir/common/components/usbhostslave`;
+	`cp ../common/rtl/a8core/* ./$dir/common/a8core`;
+	`cp ../common/rtl/pokeymax/pokey/pokey.vhdl ../common/rtl/pokeymax/pokey/pokey_[!m]*.vhdl ./$dir/common/a8core`;
+	`cp ../common/rtl/a8core/sid8580/* ./$dir/common/a8core/sid8580/`;
+	`cp -r ../common/rtl/components/* ./$dir/common/components`;
 	`mv ./$dir/common/components/*cycloneV/* ./$dir/common/components/`;
-	`cp ../common/zpu/* ./$dir/common/zpu`;
+	`cp ../common/rtl/zpu/* ./$dir/common/zpu`;
 	`cp ./svideo/* ./$dir/svideo`;
  	`cp ./hdmi/* ./$dir/hdmi`;
  	`cp -r ./sfl/synthesis/* ./$dir/`;

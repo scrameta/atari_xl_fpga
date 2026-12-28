@@ -29,8 +29,8 @@ if [ ! -e $name.wdb -o "$1" != "-view" ]; then
 
         # copy source files
 	cp ../data_io.vhdl .
-	cp ../../common/components/spi_master.vhd .
-	cp ../../common/components/generic_ram_infer.vhdl .
+	cp ../../common/rtl/components/spi_master.vhd .
+	cp ../../common/rtl/components/generic_ram_infer.vhdl .
 
         # set up project definition file
 	ls *.v | perl -e 'while (<>){s/(.*)/verilog work $1/;print $_;}' | cat > $name.prj

@@ -45,8 +45,8 @@ add_fileset_file complete_address_decoder.vhdl VHDL PATH common/components/compl
 add_fileset_file pokey.vhdl VHDL PATH common/a8core/pokey.vhdl
 add_fileset_file pokey_countdown_timer.vhdl VHDL PATH common/a8core/pokey_countdown_timer.vhdl
 add_fileset_file pokey_keyboard_scanner.vhdl VHDL PATH common/a8core/pokey_keyboard_scanner.vhdl
-add_fileset_file pokey_mixer.vhdl VHDL PATH common/a8core/pokey_mixer.vhdl
-add_fileset_file pokey_mixer_mux.vhdl VHDL PATH common/a8core/pokey_mixer_mux.vhdl
+add_fileset_file pokey_mixer_old.vhdl VHDL PATH common/a8core/pokey_mixer_old.vhdl
+add_fileset_file pokey_mixer_mux_old.vhdl VHDL PATH common/a8core/pokey_mixer_mux_old.vhdl
 add_fileset_file pokey_noise_filter.vhdl VHDL PATH common/a8core/pokey_noise_filter.vhdl
 add_fileset_file pokey_poly_17_9.vhdl VHDL PATH common/a8core/pokey_poly_17_9.vhdl
 add_fileset_file pokey_poly_4.vhdl VHDL PATH common/a8core/pokey_poly_4.vhdl

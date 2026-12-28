@@ -16,9 +16,10 @@ mkdir build/common
 mkdir build/common/a8core
 mkdir build/common/components
 mkdir build/common/zpu
-cp ../common/a8core/* ./build/common/a8core
-cp ../common/components/* ./build/common/components
-cp ../common/zpu/* ./build/common/zpu
+cp ../common/rtl/a8core/* ./build/common/a8core
+cp ../common/rtl/pokeymax/pokey/pokey.vhdl ../common/rtl/pokeymax/pokey/pokey_[!m]*.vhdl ./build/common/a8core
+cp ../common/rtl/components/* ./build/common/components
+cp ../common/rtl/zpu/* ./build/common/zpu
 
 echo sockit
 
