@@ -8,7 +8,7 @@ my $name="eclaireXL";
 #Added like this to the generated qsf
 #set_parameter -name TV 1
 
-#PokeyMAX: sid, quad, psg, sample, copper, sio_fifo and audio_routing are the options of the common atari800core
+#PokeyMAX: sid, quad, psg, sample, copper, amy, sio_fifo and audio_routing are the options of the common atari800core
 
 my %variants = 
 (
@@ -35,6 +35,7 @@ my %variants =
 		"psg" => 1,
 		"sample" => 1,
 		"copper" => 1,
+		"amy" => 1,
 		"sio_fifo" => 1,
 		"audio_routing" => 1
 	},
@@ -59,6 +60,7 @@ my %variants =
 		"psg" => 1,
 		"sample" => 1,
 		"copper" => 1,
+		"amy" => 1,
 		"sio_fifo" => 1,
 		"audio_routing" => 1
 	},
