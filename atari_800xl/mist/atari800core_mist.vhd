@@ -389,7 +389,7 @@ component user_io
 		"P2OB,Turbo at VBL only,Off,On;"&
 		"P2OC,Machine,XL/XE,400/800;"&
 		"P2ODF,XL/XE Memory,64K,128K,320KB Compy,320KB Rambo,576K Compy,576K Rambo,1088K,4MB;"&
-		"P2OGI,400/800 Memory,8K,16K,32K,48K,52K;"&
+		"P2OGI,400/800 Memory,8K,16K,32K,48K,52K,4MB Axlon;"&
 		"P2OJ,Keyboard,ISO,ANSI;"&
 		"P2OKM,Drive speed,Standard,Fast-6,Fast-5,Fast-4,Fast-3,Fast-2,Fast-1,Fast-0;"&
 		"P2ON,Dual Pokey,No,Yes;"&
