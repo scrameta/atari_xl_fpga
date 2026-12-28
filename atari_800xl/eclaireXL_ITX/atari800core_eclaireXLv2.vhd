@@ -27,6 +27,7 @@ ENTITY atari800core_eclaireXL IS
 		psg : integer := 0;
 		sample : integer := 0;
 		copper : integer := 0;
+		amy : integer := 0;
 		sio_fifo : integer := 0;
 		audio_routing : integer := 0
 	);
@@ -1079,6 +1080,7 @@ atari800 : entity work.atari800core
 		sample => sample,
 		copper => copper,
 		sample_ram_fast_bits => 11*copper, -- 2K in block RAM for the copper
+		amy => amy,
 		sio_fifo => sio_fifo,
 		audio_routing => audio_routing,
 		pokeymax_version => "ECLAIRXL"
