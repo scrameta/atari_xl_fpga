@@ -1,14 +1,21 @@
 #!/usr/bin/perl -w
 use strict;
 
+# ./build.sh [variant regex] [cores built at the same time, default 1]
+# e.g. ./build.sh pokeymax_v4 4
 my $wanted_variant = shift @ARGV;
+my $jobs = shift @ARGV;
+$jobs = 1 if (not defined $jobs);
+die "Usage: $0 [variant regex] [jobs]\n" unless ($jobs =~ /^[1-9][0-9]*$/);
+$| = 1;
+my $running = 0;
 
 my $name="eclaireXL";
 
 #Added like this to the generated qsf
 #set_parameter -name TV 1
 
-my $version = "31";
+my $version = "33";
 
 my %variants = 
 (
@@ -41,6 +48,7 @@ my %variants =
 				"a4_bit" => 1,
 				"ext_bits"=> 1,
 				"cs0_bit" => 0, #force low
+				"enable_sio_fifo" => 1,
 			},
 		}
 	},
@@ -55,6 +63,7 @@ my %variants =
 				"enable_auto_stereo" => 1,
 				"gtia_audio_bit" => 3,
 				"a4_bit" => 1, #to access config!
+				"enable_sio_fifo" => 1,
 			},
 			"stereo_xel_auto_linear" =>
 			{
@@ -64,6 +73,7 @@ my %variants =
 				"a4_bit" => 1,
 				"cs1_bit" => 20,
 				"gtia_audio_bit" => 3,
+				"enable_sio_fifo" => 1,
 			},
 			"stereo_covox_no_right_detect_linear" =>
 			{
@@ -75,6 +85,7 @@ my %variants =
 				"a4_bit" => 1,
 				"a7_bit" => 2,
 				"gtia_audio_bit" => 3, 
+				"enable_sio_fifo" => 1,
 			},
 			"stereo_auto_linear" =>
 			{
@@ -83,6 +94,7 @@ my %variants =
 				"enable_auto_stereo" => 1,
 				"a4_bit" => 1,
 				"gtia_audio_bit" => 3,
+				"enable_sio_fifo" => 1,
 			},
 			"stereo_u1mb_auto_linear" =>
 			{
@@ -92,6 +104,7 @@ my %variants =
 				"a4_bit" => 1,
 				"fancy_switch_bit" => 2,
 				"gtia_audio_bit" => 3,
+				"enable_sio_fifo" => 1,
 			},
 			"stereo_covox_auto_linear" =>
 			{
@@ -102,6 +115,7 @@ my %variants =
 				"a4_bit" => 1,
 				"a7_bit" => 2,
 				"gtia_audio_bit" => 3, 
+				"enable_sio_fifo" => 1,
 			},
 			"mono" =>
 			{
@@ -109,6 +123,7 @@ my %variants =
 				"enable_auto_stereo" => 1,
 				"gtia_audio_bit" => 3,
 				"a4_bit" => 1, #to access config!
+				"enable_sio_fifo" => 1,
 			},
 			"stereo_xel_auto" =>
 			{
@@ -117,6 +132,7 @@ my %variants =
 				"a4_bit" => 1,
 				"cs1_bit" => 20,
 				"gtia_audio_bit" => 3,
+				"enable_sio_fifo" => 1,
 			},
 			"stereo_covox_no_right_detect" =>
 			{
@@ -127,6 +143,7 @@ my %variants =
 				"a4_bit" => 1,
 				"a7_bit" => 2,
 				"gtia_audio_bit" => 3, 
+				"enable_sio_fifo" => 1,
 			},
 			"stereo_auto" =>
 			{
@@ -134,6 +151,7 @@ my %variants =
 				"enable_auto_stereo" => 1,
 				"a4_bit" => 1,
 				"gtia_audio_bit" => 3,
+				"enable_sio_fifo" => 1,
 			},
 			"stereo_u1mb_auto" =>
 			{
@@ -142,6 +160,7 @@ my %variants =
 				"a4_bit" => 1,
 				"fancy_switch_bit" => 2,
 				"gtia_audio_bit" => 3,
+				"enable_sio_fifo" => 1,
 			},
 			"stereo_covox_auto" =>
 			{
@@ -151,6 +170,7 @@ my %variants =
 				"a4_bit" => 1,
 				"a7_bit" => 2,
 				"gtia_audio_bit" => 3, 
+				"enable_sio_fifo" => 1,
 			},
 		},
 		"10M04SCU169C8G" => 
@@ -165,6 +185,8 @@ my %variants =
 				"a7_bit" => 3, 
 				"cs1_bit" => 20,
 				"enable_covox" => 1,
+				"enable_sio_fifo" => 1,
+				"optimisearea" => 2,
 			},
 			"mono" =>
 			{
@@ -173,6 +195,7 @@ my %variants =
 				"gtia_audio_bit" => 3,
 				"enable_flash" => 1,
 				"a4_bit" => 1, #to access config!
+				"enable_sio_fifo" => 1,
 			},
 			"stereo_xel_auto" =>
 			{
@@ -182,6 +205,7 @@ my %variants =
 				"a4_bit" => 1,
 				"cs1_bit" => 20,
 				"gtia_audio_bit" => 3,
+				"enable_sio_fifo" => 1,
 			},
 			"stereo_covox_no_right_detect" =>
 			{
@@ -193,6 +217,7 @@ my %variants =
 				"a4_bit" => 1,
 				"a7_bit" => 2,
 				"gtia_audio_bit" => 3, 
+				"enable_sio_fifo" => 1,
 			},
 			"stereo_auto" =>
 			{
@@ -201,6 +226,7 @@ my %variants =
 				"enable_flash" => 1,
 				"a4_bit" => 1,
 				"gtia_audio_bit" => 3,
+				"enable_sio_fifo" => 1,
 			},
 			"stereo_u1mb_auto" =>
 			{
@@ -210,6 +236,7 @@ my %variants =
 				"a4_bit" => 1,
 				"fancy_switch_bit" => 2,
 				"gtia_audio_bit" => 3,
+				"enable_sio_fifo" => 1,
 			},
 			"stereo_covox_auto" =>
 			{
@@ -220,6 +247,7 @@ my %variants =
 				"a4_bit" => 1,
 				"a7_bit" => 2,
 				"gtia_audio_bit" => 3, 
+				"enable_sio_fifo" => 1,
 			},
 			"quad_auto" =>
 			{
@@ -229,6 +257,8 @@ my %variants =
 				"a4_bit" => 1,
 				"a5_bit" => 2,
 				"gtia_audio_bit" => 3, 
+				"enable_sio_fifo" => 1,
+				"optimisearea" => 2,
 			},
 			"quad_covox_auto" =>
 			{
@@ -239,6 +269,8 @@ my %variants =
 				"a5_bit" => 2,
 				"a7_bit" => 3, 
 				"enable_covox" => 1,
+				"enable_sio_fifo" => 1,
+				"optimisearea" => 2,
 			},
 		},
 		"10M08SCU169C8G" =>
@@ -250,6 +282,7 @@ my %variants =
 				"gtia_audio_bit" => 3,
 				"cs1_bit" => 20, #force high
 				"a4_bit" => 1, #to access config!
+				"enable_sio_fifo" => 1,
 			},
 			"stereo_covox_sample_auto" =>
 			{
@@ -261,6 +294,8 @@ my %variants =
 				"a4_bit" => 1,
 				"a7_bit" => 2,
 				"gtia_audio_bit" => 3, 
+				"enable_sio_fifo" => 1,
+				"sample_ram_size" => 43008,  # 42K in 41 M9Ks, the 42nd is the SIO FIFO
 			},
 			"stereo_u1mb_auto" =>
 			{
@@ -270,6 +305,7 @@ my %variants =
 				"a4_bit" => 1,
 				"fancy_switch_bit" => 2,
 				"gtia_audio_bit" => 3,
+				"enable_sio_fifo" => 1,
 			},
 			"quad_auto" =>
 			{
@@ -279,6 +315,7 @@ my %variants =
 				"a4_bit" => 1,
 				"a5_bit" => 2,
 				"gtia_audio_bit" => 3, 
+				"enable_sio_fifo" => 1,
 			},
 			"quad_covox_sample_auto" =>
 			{
@@ -290,6 +327,8 @@ my %variants =
 				"enable_covox" => 1,
 				"enable_sample" => 1,
 				"enable_flash" => 1,
+				"enable_sio_fifo" => 1,
+				"sample_ram_size" => 43008,  # 42K in 41 M9Ks, the 42nd is the SIO FIFO
 			},
 			"quad_sid" =>
 			{
@@ -300,6 +339,7 @@ my %variants =
 				"a4_bit" => 1,
 				"a5_bit" => 2,
 				"a6_bit" => 3,
+				"enable_sio_fifo" => 1,
 			},
 			"quad_psg_covox_sample" =>
 			{
@@ -312,6 +352,8 @@ my %variants =
 				"a4_bit" => 1,
 				"a5_bit" => 2,
 				"a7_bit" => 3,
+				"enable_sio_fifo" => 1,
+				"sample_ram_size" => 43008,  # 42K in 41 M9Ks, the 42nd is the SIO FIFO
 			},
 #			"basic" =>
 #			{
@@ -363,8 +405,10 @@ my %variants =
 				"a6_bit" => 3,
 				"a7_bit" => 19,  #use CS1
 				"cs1_bit" => 20, #force high
-				"optimisearea" => 1,
-				"sigmadelta_implementation" => 2
+				"optimisearea" => 2,
+				"sigmadelta_implementation" => 2,
+				"enable_sio_fifo" => 1,
+				"sample_ram_size" => 43008,  # 42K in 41 M9Ks, the 42nd is the SIO FIFO
 			},
 		},
 		"10M16SCU169C8G" =>
@@ -379,6 +423,7 @@ my %variants =
 				"cs1_bit" => 20, #force high
 				"a4_bit" => 1, #to access config!
 				"sid_wave_base" => 79872, #"to_integer(unsigned(x\"13800\"))",
+				"enable_sio_fifo" => 1,
 			},
 			"full" =>
 			{
@@ -397,6 +442,11 @@ my %variants =
 				"a6_bit" => 3,
 				"a7_bit" => 19,  #use CS1
 				"cs1_bit" => 20, #force high
+				"enable_sio_fifo" => 1,
+				"enable_amy" => 1,
+				"enable_copper" => 1,
+				"enable_routing" => 1,
+				"optimisearea" => 1,
 			},
 		}
 	},
@@ -413,8 +463,8 @@ my %variants =
 				"enable_covox" => 0,
 				"enable_sample" => 0,
 				"enable_flash" => 1,
-				"enable_spdif" => 1,
-				"enable_ps2" => 1,
+				"enable_spdif" => 0,  # no room beside the FIFO
+				"enable_ps2" => 0,  # no room beside the FIFO
 				"pll_v2" => 0,
 				"a4_bit" => 1,
 				"a5_bit" => 2,
@@ -423,7 +473,9 @@ my %variants =
 				"ps2clk_bit" => 7,
 				"ps2dat_bit" => 8,
 				"ext_bits"=> 11,
-				"sigmadelta_implementation" => 2
+				"sigmadelta_implementation" => 2,
+				"optimisearea" => 2,
+				"enable_sio_fifo" => 1,
 			},
 			"stereo_psg_covox_auto" =>
 			{
@@ -434,8 +486,8 @@ my %variants =
 				"enable_covox" => 1,
 				"enable_sample" => 0,
 				"enable_flash" => 1,
-				"enable_spdif" => 1,
-				"enable_ps2" => 1,
+				"enable_spdif" => 0,  # no room beside the FIFO
+				"enable_ps2" => 0,  # no room beside the FIFO
 				"pll_v2" => 0,
 				"a4_bit" => 1,
 				"a5_bit" => 2,
@@ -449,7 +501,9 @@ my %variants =
 				#"a7_bit" => 19,  #use CS1
 				"ext_bits"=> 11,
 				#"cs1_bit" => 20, #force high
-				"sigmadelta_implementation" => 2
+				"sigmadelta_implementation" => 2,
+				"optimisearea" => 2,
+				"enable_sio_fifo" => 1,
 			},
 		},
 		"10M16SCU169C8G" =>
@@ -481,6 +535,7 @@ my %variants =
 				"ext_bits"=> 11,
 				#"cs1_bit" => 20, #force high
 				"sid_wave_base" => 79872, #"to_integer(unsigned(x\"13800\"))",
+				"enable_sio_fifo" => 1,
 			},
 			"full" =>
 			{
@@ -490,6 +545,7 @@ my %variants =
 				"enable_psg" => 1,
 				"enable_covox" => 1,
 				"enable_sample" => 1,
+				"enable_amy" => 1,
 				"enable_flash" => 1,
 				"enable_spdif" => 1,
 				"enable_ps2" => 1,
@@ -510,6 +566,9 @@ my %variants =
 				"ext_bits"=> 11,
 				#"cs1_bit" => 20, #force high
 				"sid_wave_base" => 79872, #"to_integer(unsigned(x\"13800\"))",
+				"enable_sio_fifo" => 1,
+				"enable_copper" => 1,
+				"optimisearea" => 1,
 			},
 			"full_xel" =>
 			{
@@ -519,6 +578,7 @@ my %variants =
 				"enable_psg" => 1,
 				"enable_covox" => 1,
 				"enable_sample" => 1,
+				"enable_amy" => 1,
 				"enable_flash" => 1,
 				"enable_spdif" => 1,
 				"enable_ps2" => 1,
@@ -539,6 +599,10 @@ my %variants =
 				"cs1_bit" => 20,
 				#"cs1_bit" => 20, #force high
 				"sid_wave_base" => 79872, #"to_integer(unsigned(x\"13800\"))",
+				"enable_sio_fifo" => 1,
+				"enable_copper" => 1,
+				"enable_routing" => 1,
+				"optimisearea" => 1,
 			},
 		}
 	},
@@ -570,7 +634,8 @@ my %variants =
 				"enable_iox"=>0,
 				"enable_adc"=>0,
 				"pll_v2" => 0, 
-				"optimisearea" => 1,
+				"optimisearea" => 2,
+				"enable_sio_fifo" => 1,
 			},
 			"mono" =>
 			{
@@ -597,6 +662,7 @@ my %variants =
 				"enable_adc"=>0,
 				"pll_v2" => 0, 
 				"optimisearea" => 1,
+				"enable_sio_fifo" => 1,
 			},
 		},
 		"10M08SCU169C8G" =>
@@ -632,7 +698,9 @@ my %variants =
 				"adc_volume"=>3,
 				"sio_data_volume"=>2,
 				"pll_v2" => 0, 
-				"optimisearea" => 1,
+				"optimisearea" => 2,
+				"enable_sio_fifo" => 1,
+				"sample_ram_size" => 43008,  # 42K in 41 M9Ks, the 42nd is the SIO FIFO
 			},
 			"full_stereo_spdif" =>
 			{
@@ -666,6 +734,7 @@ my %variants =
 				"sio_data_volume"=>2,
 				"pll_v2" => 0, 
 				"optimisearea" => 1,
+				"enable_sio_fifo" => 1,
 			},
 			"mono" =>
 			{
@@ -697,6 +766,7 @@ my %variants =
 				"sio_data_volume"=>2,
 				"pll_v2" => 0,
 				"optimisearea" => 1,
+				"enable_sio_fifo" => 1,
 			},
 		},
 		"10M16SCU169C8G" =>
@@ -739,6 +809,51 @@ my %variants =
 				"sio_data_volume"=>2,
 				"pll_v2" => 0,
 				"optimisearea" => 1,
+				"enable_sio_fifo" => 1,
+				"enable_amy" => 1,
+				"enable_copper" => 1,
+			},
+			"full_quad_xel_64kb" =>
+			{
+				"enable_audout2" => 0,
+				"audout2_on_audout3" => 1,
+				"pokeys" => 4,
+				"enable_auto_stereo" => 1,
+				"enable_sid" => 1,
+				"enable_psg" => 1,
+				"enable_covox" => 1,
+				"enable_sample" => 1,
+				"enable_flash" => 1,
+				"enable_spdif" => 1,
+				"enable_ps2" => 1,
+				"enable_routing" => 1,
+				"flash_addr_bits" => 17,
+				"sid_wave_base" => 79872, #"to_integer(unsigned(x\"13800\"))",
+				"a4_bit" => 1,
+				"a5_bit" => 2,
+				"a6_bit" => 3,
+				"a7_bit" => 4,
+				"cs1_bit" => 20,
+				"ps2clk_bit" => 5,
+				"ps2dat_bit" => 6,
+				"gtia_audio_bit" => 7, 
+				"fancy_switch_bit" => 8,
+				"spdif_bit" => 10,
+				"ext_bits"=> 10,
+				"paddle_lvds"=>1,
+				"paddle_comp"=>0,
+				"enable_iox"=>0,
+				"enable_adc" => 0,  # no room for the ADC's filter
+				"adc_audio_detect"=>1,
+				"adc_fir_filter_v4" => 0,
+				"adc_volume"=>3,
+				"sio_data_volume"=>2,
+				"pll_v2" => 0,
+				"optimisearea" => 1,
+				"enable_sio_fifo" => 1,
+				"enable_amy" => 1,
+				"enable_copper" => 1,
+				"sample_ram_size" => 65536,
 			},
 			"full_quad" =>
 			{
@@ -752,6 +867,7 @@ my %variants =
 				"enable_flash" => 1,
 				"enable_spdif" => 1,
 				"enable_ps2" => 1,
+				"enable_amy" => 1,
 				"enable_routing" => 1,
 				"flash_addr_bits" => 17,
 				#"sample_ram_size" => 65536, Not enough room with FIR
@@ -776,6 +892,8 @@ my %variants =
 				"sio_data_volume"=>2,
 				"pll_v2" => 0,
 				"optimisearea" => 1,
+				"enable_sio_fifo" => 1,
+				"enable_copper" => 1,
 			},
 			"full_quad_64kb" =>
 			{
@@ -786,6 +904,7 @@ my %variants =
 				"enable_psg" => 1,
 				"enable_covox" => 1,
 				"enable_sample" => 1,
+				"enable_amy" => 1,
 				"enable_flash" => 1,
 				"enable_spdif" => 1,
 				"enable_ps2" => 1,
@@ -806,13 +925,15 @@ my %variants =
 				"paddle_lvds"=>1,
 				"paddle_comp"=>0,
 				"enable_iox"=>0,
-				"enable_adc"=>1,
+				"enable_adc" => 0,  # no room for the ADC's filter
 				"adc_audio_detect"=>1,
 				"adc_fir_filter_v4"=>0,
 				"adc_volume"=>3,
 				"sio_data_volume"=>2,
 				"pll_v2" => 0,
-				"optimisearea" => 1
+				"optimisearea" => 1,
+				"enable_sio_fifo" => 1,
+				"enable_copper" => 1,
 			},
 			"mono" =>
 			{
@@ -846,6 +967,7 @@ my %variants =
 				"sio_data_volume"=>2,
 				"pll_v2" => 0,
 				"optimisearea" => 1,
+				"enable_sio_fifo" => 1,
 			},
 		}
 	},
@@ -859,6 +981,7 @@ my %variants =
 				"audout2_on_audout3" => 1,
 				"pokeys" => 4,
 				"enable_auto_stereo" => 1,
+				"enable_amy" => 1,
 				"enable_sid" => 1,
 				"enable_psg" => 1,
 				"enable_covox" => 1,
@@ -890,16 +1013,21 @@ my %variants =
 				"sio_data_volume"=>2,
 				"pll_v2" => 0,
 				"optimisearea" => 1,
+				"enable_sio_fifo" => 1,
+				"enable_copper" => 1,
 			},
 			"full_quad" =>
 			{
 				"enable_audout2" => 0,
 				"pokeys" => 4,
 				"enable_auto_stereo" => 1,
+				"enable_amy" => 1,
 				"enable_sid" => 1,
 				"enable_psg" => 1,
 				"enable_covox" => 1,
 				"enable_sample" => 1,
+				"enable_copper" => 1,
+				"enable_sio_fifo" => 1,
 				"enable_flash" => 1,
 				"enable_spdif" => 1,
 				"enable_ps2" => 1,
@@ -958,6 +1086,7 @@ my %variants =
 				"sio_data_volume"=>2,
 				"pll_v2" => 0,
 				"optimisearea" => 1,
+				"enable_sio_fifo" => 1,
 			},
 		},
 		"10M08SCU169C8G" =>
@@ -974,7 +1103,6 @@ my %variants =
 				"enable_flash" => 1,
 				"enable_spdif" => 0,
 				"enable_ps2" => 0,
-				#"sample_ram_size" => 46080,
 				"fancy_switch_bit" => 1,
 				"a4_bit" => 2,
 				"a5_bit" => 3,
@@ -993,7 +1121,9 @@ my %variants =
 				"adc_audio_detect"=>1,
 				"sio_data_volume"=>2,
 				"pll_v2" => 0, 
-				"optimisearea" => 1,
+				"optimisearea" => 2,
+				"enable_sio_fifo" => 1,
+				"sample_ram_size" => 43008,  # 42K in 41 M9Ks, the 42nd is the SIO FIFO
 			},
 			"full_stereo_spdif" =>
 			{
@@ -1029,6 +1159,7 @@ my %variants =
 				"sio_data_volume"=>2,
 				"pll_v2" => 0, 
 				"optimisearea" => 1,
+				"enable_sio_fifo" => 1,
 			},
 			"mono" =>
 			{
@@ -1059,6 +1190,7 @@ my %variants =
 				"sio_data_volume"=>2,
 				"pll_v2" => 0,
 				"optimisearea" => 1,
+				"enable_sio_fifo" => 1,
 			},
 		},
 	},
@@ -1114,6 +1246,9 @@ my %variants =
 				"a6_bit" => 2,
 				"a7_bit" => 3,
 				"irq_bit" => 4,
+				"adc_volume" => 3,
+				"sid_ext" => 2, #EXT IN of the SIDs: 0=GND,1=digifix,2=ADC
+				"optimisearea" => 2,
 				#"a6_bit" => 20, #force high
 				#"a7_bit" => 0, #force low
 				#"cs1_bit" => 20, #force high
@@ -1272,6 +1407,13 @@ foreach my $typeboard (sort keys %variants)
 			{
 				next unless ($dir =~ /$wanted_variant/);
 			}
+			# Wait for a free slot. The files up to the fork are made in this directory, one core at a time.
+			if ($running >= $jobs)
+			{
+				wait();
+				$running--;
+			}
+
 			print "Building $versioncode $name of $typeboard into $dir\n";
 
 			`rm -f init*.bin`;
@@ -1283,9 +1425,15 @@ foreach my $typeboard (sort keys %variants)
 			}
 			if (exists $spec->{"sio_data_volume"})
 			{
-				$adc_volume = $spec->{"sio_data_volume"}
+				$sio_data_volume = $spec->{"sio_data_volume"}
 			}
-			`./init adc_volume=$adc_volume sio_data_volume=$sio_data_volume`;
+			my $sid_ext = "";
+			if (exists $spec->{"sid_ext"})
+			{
+				$sid_ext = "sid_ext=".$spec->{"sid_ext"};
+			}
+			my $initlog = `./init adc_volume=$adc_volume sio_data_volume=$sio_data_volume $sid_ext`;
+			die "init is out of date, run ./build_tools" if ($sid_ext ne "" and $initlog !~ /sid_ext/);
 			`rm -f init*.hex`;
 			`./makehexfiles`;
 			`rm -f init*.bin`;
@@ -1295,7 +1443,7 @@ foreach my $typeboard (sort keys %variants)
 			`cp *.vhd* $dir`;
 			`cp iox_glue$board.vhdl $dir/iox_glue.vhdl 2> /dev/null`;
 	
-			`cp $type$board.vhd $dir/$type.vhd`;
+			`cp $type$board.vhd $dir/$type.vhd 2> /dev/null`; # only SIDMAX has its own top level, all PokeyMAX boards share pokeymax.vhd
 			`cp $type$board.qsf $dir/$type.qsf`;
 		
 			`cp slave_timing_6502$bus.vhd $dir/slave_timing_6502.vhd`;
@@ -1309,6 +1457,7 @@ foreach my $typeboard (sort keys %variants)
 			`cp -r flash_$fpgasize/flash* $dir 2> /dev/null`;
 			`cp -r PSG $dir`;
 			`cp -r SID $dir`;
+			`cp -r AMY $dir`;
 			`cp -r pokey $dir`;
 			`cp -r sample $dir`;
 			`cp -r covox $dir`;
@@ -1319,6 +1468,15 @@ foreach my $typeboard (sort keys %variants)
 			`cp -r fir_buffer* $dir`;
 			`cp -r audio_sig* $dir`;
 			`mv  *.hex $dir`;
+
+			# From here on everything is in $dir, so it can run beside the other cores
+			my $pid = fork();
+			die "fork failed: $!" if (not defined $pid);
+			if ($pid)
+			{
+				$running++;
+				next;
+			}
 		
 			chdir $dir;
 		
@@ -1332,17 +1490,45 @@ foreach my $typeboard (sort keys %variants)
 			}
 			if (exists $spec->{"optimisearea"})
 			{
-	#			`echo 'set_global_assignment -name CYCLONEII_OPTIMIZATION_TECHNIQUE AREA' >>$type.qsf`;
 				`echo 'set_global_assignment -name OPTIMIZATION_MODE "Aggressive Area"' >>$type.qsf`;
 				`echo 'set_global_assignment -name AUTO_RESOURCE_SHARING ON' >>$type.qsf`;
+				# Pack unrelated registers into LEs with LUTs (fewer LABs)
+				`echo 'set_global_assignment -name QII_AUTO_PACKED_REGISTERS "MINIMIZE AREA WITH CHAINS"' >>$type.qsf`;
+
+				# 2: also in synthesis. OPTIMIZATION_MODE only changes the fitter: the synthesis
+				# report still says Balanced. Costs timing, so just for those that don't fit without.
+				if ($spec->{"optimisearea"} >= 2)
+				{
+					`echo 'set_global_assignment -name CYCLONEII_OPTIMIZATION_TECHNIQUE AREA' >>$type.qsf`;
+					`echo 'set_global_assignment -name REMOVE_REDUNDANT_LOGIC_CELLS ON' >>$type.qsf`;
+				}
 			}
 			else
 			{
 				`echo 'set_global_assignment -name OPTIMIZATION_MODE BALANCED' >>$type.qsf`;
 			}
+			# 10M08 with samples: the sample RAM and the FIFO need all 42 M9Ks. Quartus doesn't count them
+			# and puts the SID and DC blocker delay lines in RAM too, then can't place it.
+			if (int($fpgasize)==8 and exists $spec->{"enable_sample"} and $spec->{"enable_sample"}==1)
+			{
+				`echo 'set_global_assignment -name AUTO_SHIFT_REGISTER_RECOGNITION OFF' >>$type.qsf`;
+			}
 		
 			#Synthesize
 			`quartus_sh --flow compile $type > build.log 2> build.err`;
+
+			#A small timing miss is often just an unlucky placement: try again with other fitter seeds.
+			#The last seed used is in the qsf. No timing report (failed to fit) means no retry.
+			my $timingmissed = (`grep "Timing requirements not met" output_files/$type.sta.rpt 2> /dev/null` ne "");
+			foreach my $seed (2..4)
+			{
+				last if (not $timingmissed);
+				print "$dir: timing not met, trying fitter seed $seed\n";
+				`echo 'set_global_assignment -name SEED $seed' >>$type.qsf`;
+				`rm -f output_files/$type.sta.rpt`;
+				`quartus_sh --flow compile $type > build.log 2> build.err`;
+				$timingmissed = (`grep "Timing requirements not met" output_files/$type.sta.rpt 2> /dev/null` ne "");
+			}
 		
 			#Create a plain old pof file
 			#The sof file is compressed
@@ -1406,9 +1592,17 @@ foreach my $typeboard (sort keys %variants)
 				`../makeflash $fpgasizenum $versioncode output_files/core.bin`;
 			}
 		
-			chdir "..";
+			my $status = `grep -h "Flow Status" output_files/$type.flow.rpt 2> /dev/null`;
+			$status =~ s/^[;\s]*Flow Status\s*;\s*//;
+			$status =~ s/[;\s]*$//;
+			$status = "no flow report, see build.log" if ($status eq "");
+			$status .= ", TIMING NOT MET, don't release" if ($timingmissed);
+			print "Done $dir: $status\n";
+			exit 0;
 		}
 	}
 }
+
+while (wait() != -1) {}
 
 

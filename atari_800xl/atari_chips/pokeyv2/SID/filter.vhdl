@@ -203,7 +203,8 @@ BEGIN
 		inputadj(23 downto 0) := (others=>'0');
 		inputadj(41 downto 24) := resize(input,18);
 
-		highpass_tmp := -(inputadj + lowpass_reg + multq);
+		-- not x is -x - 1. The 1 is 2**-24, and without it this takes no carry chain
+		highpass_tmp := not(inputadj + lowpass_reg + multq);
 		if (sidtype='0') then
 			highpass_next <= highpass_tmp; --all 18.24s
 		else -- attenuate hp for 6581
@@ -227,7 +228,7 @@ BEGIN
 
 	--output
 	lowpass <= lowpass_reg(41 downto 24);
-	bandpass <= bandpass_reg(41 downto 24) when sidtype='0' else -bandpass_reg(41 downto 24); -- invert bp for 6581
+	bandpass <= bandpass_reg(41 downto 24) when sidtype='0' else not(bandpass_reg(41 downto 24)); -- invert bp for 6581
 	highpass <= highpass_reg(41 downto 24);
 		
 END vhdl;

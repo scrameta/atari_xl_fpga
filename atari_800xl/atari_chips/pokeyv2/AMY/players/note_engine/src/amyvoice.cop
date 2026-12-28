@@ -1,0 +1,316 @@
+; amyvoice.cop - the note engine's select, note on and note off. amycop.cop includes it twice:
+; with REVC = 1, using AMY's Rev C extensions, and with REVC = 0, never touching them.
+; The registers, tables and macros are described in amycop.cop.
+;
+; The events (sel, on, off, ...) are in the middle of the file. Each is a few CALLs to
+; do_select, do_on and do_off, and then a jump to what the thread does until the next event:
+; retrigger after a note on, or fall after a note off.
+
+; ================================================================ select
+; Set the voice up for instrument INST. Without Rev C there is nothing to send.
+do_select:
+          .if REVC
+          LOCK
+          LDT  i_type, INST
+          MOVA A
+          LDA  VOICE
+          ADD  #AMY_TYPE
+          MOVA CMD
+          UNLOCK
+
+          LOCK
+          LDA  VOICE
+          MOVA A
+          LDT  i_atten, INST
+          MOVA C
+          MOVE CMD, AMY_ATTEN
+          UNLOCK
+
+          EACH_HARMONIC
+@loop:    LOCK                    ; silence it first, so that the changes can't be heard
+          MOVE A, 0
+          MOVE C, 0
+          SEND_AMPL
+          UNLOCK
+
+          LOCK
+          LDA  HBASE
+          ADD  K
+          MOVA A
+          LDT  h_detune, IX
+          MOVA C
+          MOVE CMD, AMY_DETUN
+          UNLOCK
+
+          LOCK
+          LDA  HBASE
+          ADD  K
+          MOVA A
+          LDT  h_diffusion, IX
+          MOVA C
+          MOVE CMD, AMY_DIFFU
+          UNLOCK
+          NEXT_HARMONIC @loop
+          .endif
+
+          LDA  #1                 ; the next note is a fresh one, from silence
+          STA  RELEASED
+          LDA  #0
+          STA  CEILING
+          RET
+
+; ================================================================ note on, note off
+do_on:    CALL get_rising
+          CALL do_pitch
+          JUMP do_harmonics       ; its RET returns from do_on
+
+do_off:   EACH_HARMONIC
+@loop:    RELEASE_HARMONIC
+          NEXT_HARMONIC @loop
+          LDA  #1
+          STA  RELEASED
+          RET
+
+; ================================================================ after a note on: the retriggers
+; Claps, flams and rolls: attack again i_retrigs times, 8, 16, 24 or 32 ms apart. The next event
+; for the voice is a new start, which ends this loop wherever it is.
+retrigger:
+          .if REVC
+          LDT  i_retrigs, INST
+          JZ   finished
+          STA  COUNT
+@again:   LDT  i_period, INST
+          ADD  #1
+          STA  STEPS
+          LDA  LEVEL              ; a vib call during the WAIT overwrites R0 and R1, so keep the
+          STA  TEMP2              ; level (R1) somewhere else meanwhile
+@wait:    WAIT 8                  ; WAIT only takes a constant, so a variable wait is a loop
+          DJNZ @wait, STEPS
+          LDA  TEMP2
+          STA  LEVEL
+          CALL get_rising
+          CALL do_harmonics
+          DJNZ @again, COUNT
+          .endif
+          STOP
+
+; ================================================================ after a note off: the fall
+; Follow how loud the released voice still is: CEILING falls by i_drop every 8 ms. The next note on
+; replaces this program and compares its level with where CEILING got to.
+fall:
+@loop:    LDT  i_drop, INST
+          JZ   finished           ; 0: doesn't fall
+          WAIT 8                  ; ACC keeps its value during a WAIT
+          RSUB CEILING            ; CEILING - drop
+          JC   @silent            ; below 0
+          JZ   @silent
+          STA  CEILING
+          JUMP @loop
+@silent:  LDA  #0
+          STA  CEILING
+          STOP
+
+; ================================================================ the events
+; The entry has loaded ACC with the instrument's row.
+
+sel:      STA  INST
+          CALL do_select
+          STOP
+
+on:       STA  INST
+          CALL do_on
+          JUMP retrigger
+
+off:      STA  INST
+          CALL do_off
+          JUMP fall
+
+selon:    STA  INST
+          CALL do_select
+          CALL do_on
+          JUMP retrigger
+
+onoff:    STA  INST
+          CALL do_on
+          CALL do_off
+          JUMP fall
+
+offon:    STA  INST
+          CALL do_off
+          CALL do_on
+          JUMP retrigger
+
+on2:      STA  INST
+          CALL do_on
+          LDA  NOTE2
+          STA  NOTE
+          LDA  LEVEL2
+          STA  LEVEL
+          CALL do_on
+          JUMP retrigger
+
+; ================================================================ the pitch
+; Jump to NOTE's frequency, or glide there if the last note is still held (legato).
+do_pitch:
+          .if REVC
+          LDT  i_has_bend, INST
+          JNZ  bend
+          .endif
+
+          LOCK
+          JNZ  @jump, RELEASED
+          LDA  LASTNOTE
+          SUB  NOTE
+          JC   @up                ; LASTNOTE < NOTE
+          LDT  i_glide_down, INST
+          JUMP @slope
+@up:      LDT  i_glide_up, INST
+          JUMP @slope
+@jump:    LDA  #0                 ; slope 0 is a jump
+@slope:   MOVA A
+          LDT  freq_hi, NOTE
+          MOVA B
+          LDT  freq_lo, NOTE
+          MOVA C
+          SEND_FREQ
+          UNLOCK
+
+pitch_done:
+          LDA  NOTE
+          STA  LASTNOTE
+          RET
+
+; Pitch bend: jump to the note's frequency + i_bend, then approach the note at i_bend_rate. This is
+; what gives a drum its falling pitch. The sum is 16 bits, TEMP2:TEMP, and is kept within AMY's 0 to $1FFF.
+          .if REVC
+bend:     LDT  freq_lo, NOTE
+          STA  TEMP
+          LDT  i_bend_lo, INST
+          ADD  TEMP
+          STA  TEMP               ; the low byte. STA leaves the carry alone.
+          JNC  @no_carry          ; there is no add with carry, so make the carry a number, 1 or 0
+          LDA  #1
+          JUMP @high
+@no_carry:
+          LDA  #0
+@high:    STA  TEMP2
+          LDT  freq_hi, NOTE
+          ADD  TEMP2
+          STA  TEMP2
+          LDT  i_bend_hi, INST
+          ADD  TEMP2
+          STA  TEMP2              ; the high byte, signed
+
+          SUB  #$20
+          JC   @in_range          ; $00 to $1F
+          LDA  TEMP2
+          SUB  #$80
+          JC   @too_high          ; $20 to $7F
+          LDA  #0                 ; $80 to $FF: negative
+          STA  TEMP
+          STA  TEMP2
+          JUMP @in_range
+@too_high:
+          LDA  #$FF
+          STA  TEMP
+          LDA  #$1F
+          STA  TEMP2
+
+@in_range:
+          LOCK                    ; jump to the start
+          MOVE A, 0
+          LDA  TEMP2
+          MOVA B
+          LDA  TEMP
+          MOVA C
+          SEND_FREQ
+          UNLOCK
+
+          LOCK                    ; and approach the note
+          LDT  i_bend_rate, INST
+          MOVA A
+          LDT  freq_hi_prop, NOTE
+          MOVA B
+          LDT  freq_lo, NOTE
+          MOVA C
+          SEND_FREQ
+          UNLOCK
+          JUMP pitch_done
+          .endif
+
+; ================================================================ the harmonics
+; Send every harmonic to its peak, then, for an instrument that decays, on to its sustain level.
+do_harmonics:
+          LDA  LEVEL              ; CEILING = the higher of CEILING and LEVEL
+          SUB  CEILING
+          JC   @keep
+          LDA  LEVEL
+          STA  CEILING
+@keep:    LDA  #0
+          STA  RELEASED
+
+; ---- to the peak: LEVEL - h_offset. A harmonic that doesn't sound in this note is released, as
+; the last note may have left it on.
+          EACH_HARMONIC
+@attack:  LDA  K
+          SUB  BAND
+          JNC  @off               ; K >= BAND: too high for AMY at this pitch
+          LDT  h_offset, IX
+          RSUB LEVEL
+          JC   @off               ; the peak is 0 or below
+          JZ   @off
+          STA  TEMP
+          LOCK
+          JZ   @jump, RISING
+          LDT  h_attack, IX       ; rising: with the attack slope
+          MOVA A
+          .if REVC
+          LDT  h_attack_b, IX
+          MOVA B
+          .endif
+          JUMP @peak
+@jump:    MOVE A, 0               ; not rising: jump
+          .if REVC
+          MOVE B, 0
+          .endif
+@peak:    LDA  TEMP
+          MOVA C
+          SEND_AMPL
+          UNLOCK
+          JUMP @next
+@off:     RELEASE_HARMONIC
+@next:    NEXT_HARMONIC @attack
+
+; ---- and on to the sustain level: LEVEL - h_sustain. Only for harmonics that jumped to their peak.
+; A new command replaces the slope in progress, so one that is still rising would never get there.
+          LDT  i_decays, INST
+          JZ   @done
+          EACH_HARMONIC
+@decay:   LDA  K
+          SUB  BAND
+          JNC  @skip
+          LDT  h_attack, IX       ; it jumped if its attack slope is 0,
+          JZ   @send
+          JNZ  @skip, RISING      ; or if the note isn't rising
+@send:    LDT  h_offset, IX       ; the harmonics that sound, as above
+          RSUB LEVEL
+          JC   @skip
+          JZ   @skip
+          LDT  h_sustain, IX
+          RSUB LEVEL
+          JNC  @level
+          LDA  #0                 ; below 0: decay to silence
+@level:   STA  TEMP
+          LOCK
+          LDT  h_decay, IX
+          MOVA A
+          .if REVC
+          LDT  h_decay_b, IX
+          MOVA B
+          .endif
+          LDA  TEMP
+          MOVA C
+          SEND_AMPL
+          UNLOCK
+@skip:    NEXT_HARMONIC @decay
+@done:    RET
