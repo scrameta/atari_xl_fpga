@@ -145,6 +145,7 @@ module altera_onchip_flash_s_address_write_protection_check (
 endmodule
 
 module altera_onchip_flash_a_address_write_protection_check (
+    clock,
     address,
     is_sector1_writable,
     is_sector2_writable,
@@ -166,6 +167,7 @@ module altera_onchip_flash_a_address_write_protection_check (
     parameter SECTOR5_START_ADDR = 1;
     parameter SECTOR5_END_ADDR = 1;
 
+    input clock;
     input [FLASH_ADDR_WIDTH-1:0] address;
     input is_sector1_writable;
     input is_sector2_writable;
@@ -174,17 +176,32 @@ module altera_onchip_flash_a_address_write_protection_check (
     input is_sector5_writable;
     output is_addr_writable;
 
-    wire is_sector1_addr;
-    wire is_sector2_addr;
-    wire is_sector3_addr;
-    wire is_sector4_addr;
-    wire is_sector5_addr;
+    reg is_sector1_addr;
+    reg is_sector2_addr;
+    reg is_sector3_addr;
+    reg is_sector4_addr;
+    reg is_sector5_addr;
 
-    assign is_sector1_addr = ((address >= SECTOR1_START_ADDR) && (address <= SECTOR1_END_ADDR));
-    assign is_sector2_addr = ((address >= SECTOR2_START_ADDR) && (address <= SECTOR2_END_ADDR));
-    assign is_sector3_addr = ((address >= SECTOR3_START_ADDR) && (address <= SECTOR3_END_ADDR));
-    assign is_sector4_addr = ((address >= SECTOR4_START_ADDR) && (address <= SECTOR4_END_ADDR));
-    assign is_sector5_addr = ((address >= SECTOR5_START_ADDR) && (address <= SECTOR5_END_ADDR));
+    // PokeyMAX change to the generated IP, for timing at 116MHz: the address compares are
+    // registered. The erase and write state machines look at is_addr_writable one clock after
+    // they leave idle, and the address is already there in the idle clock, so they see the same
+    // value as before. The writable flags are not delayed: a CSR write can change them together
+    // with the erase address.
+    initial begin
+        is_sector1_addr = 1'b0;
+        is_sector2_addr = 1'b0;
+        is_sector3_addr = 1'b0;
+        is_sector4_addr = 1'b0;
+        is_sector5_addr = 1'b0;
+    end
+
+    always @ (posedge clock) begin
+        is_sector1_addr <= ((address >= SECTOR1_START_ADDR) && (address <= SECTOR1_END_ADDR));
+        is_sector2_addr <= ((address >= SECTOR2_START_ADDR) && (address <= SECTOR2_END_ADDR));
+        is_sector3_addr <= ((address >= SECTOR3_START_ADDR) && (address <= SECTOR3_END_ADDR));
+        is_sector4_addr <= ((address >= SECTOR4_START_ADDR) && (address <= SECTOR4_END_ADDR));
+        is_sector5_addr <= ((address >= SECTOR5_START_ADDR) && (address <= SECTOR5_END_ADDR));
+    end
 
     assign is_addr_writable = ((is_sector1_writable && is_sector1_addr) ||
                                (is_sector2_writable && is_sector2_addr) ||

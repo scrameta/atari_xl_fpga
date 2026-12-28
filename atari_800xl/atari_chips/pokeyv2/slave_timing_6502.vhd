@@ -32,13 +32,15 @@ ENTITY slave_timing_6502 IS
 				ENABLE_CYCLE : out std_logic;
 				ENABLE_DOUBLE_CYCLE : out std_logic;
 
-				DATA_OUT: in std_logic_vector(7 downto 0); -- read_data
-				DRIVE_DATA_OUT: in std_logic 
+				DATA_OUT: in std_logic_vector(7 downto 0); -- read_data, taken when BUS_ACK is high
+				DRIVE_DATA_OUT: in std_logic;
+				BUS_ACK : in std_logic := '1' -- read data valid: at least one cycle after BUS_REQUEST (the default: exactly one)
 			);
 END slave_timing_6502;
 
 ARCHITECTURE vhdl OF slave_timing_6502 IS
 
+	signal phi2_sync_reg : std_logic_vector(2 downto 0);
 	signal PHI2_sync : std_logic;
 	
 	signal phi_edge_prev_next : std_logic;
@@ -52,6 +54,7 @@ ARCHITECTURE vhdl OF slave_timing_6502 IS
 
 	signal state_reg : std_logic_vector(1 downto 0);
 	signal state_next : std_logic_vector(1 downto 0);
+	constant state_read_wait : std_logic_vector(1 downto 0) := "00";   -- read requested, no data yet
 	constant state_wait_addrctl : std_logic_vector(1 downto 0) := "01";
 	constant state_write_request : std_logic_vector(1 downto 0) := "10";
 	constant state_read_output : std_logic_vector(1 downto 0) := "11";
@@ -71,6 +74,12 @@ ARCHITECTURE vhdl OF slave_timing_6502 IS
 	signal phi_cs_reg : std_logic;
 	signal phi_rw_n_reg : std_logic;
 	signal phi_data_reg : std_logic_vector(7 downto 0);
+
+	-- the same, handed over to clk
+	signal clk_addr_reg : std_logic_vector(address_bits-1 downto 0);
+	signal clk_cs_reg : std_logic;
+	signal clk_rw_n_reg : std_logic;
+	signal clk_data_reg : std_logic_vector(7 downto 0);
 begin
 	-- phi2 half, phi2 is in sync properly within the atari, the out of sync stuff is a feature of the PBI buffer I believe
 	process(phi2,reset_n)
@@ -126,8 +135,38 @@ begin
 		end if;
 	end process;
 	
-	synchronizer_phi : entity work.synchronizer
-				 port map (clk=>clk, raw=>PHI2, sync=>PHI2_SYNC);
+	-- PHI2 synchronizer (as synchronizer.vhdl, with the stage before the last in view)
+	process(clk)
+	begin
+		if (clk'event and clk='1') then
+			phi2_sync_reg <= PHI2&phi2_sync_reg(2 downto 1);
+		end if;
+	end process;
+	PHI2_SYNC <= phi2_sync_reg(0);
+
+	-- The phi_* registers change at the PHI2 edge, at any time in a clk cycle. The device bus is
+	-- shared: the copper reads through the same muxes, so they must not feed it directly, not even
+	-- while the 6502 isn't selected (a change can still glitch the logic, and the timing analyser
+	-- doesn't check paths from PHI2). They are taken over here in the clock before the
+	-- synchronised edge shows, when they have been stable for more than a clock. This adds no delay.
+	process(clk,reset_n)
+	begin
+		if (reset_n='0') then
+			clk_addr_reg <= (others=>'0');
+			clk_cs_reg <= '1';
+			clk_rw_n_reg <= '1';
+			clk_data_reg <= (others=>'0');
+		elsif (clk'event and clk='1') then
+			if (phi2_sync_reg(1 downto 0)="10") then -- rising
+				clk_addr_reg <= phi_addr_reg;
+				clk_cs_reg <= phi_cs_reg;
+				clk_rw_n_reg <= phi_rw_n_reg;
+			end if;
+			if (phi2_sync_reg(1 downto 0)="01") then -- falling
+				clk_data_reg <= phi_data_reg;
+			end if;
+		end if;
+	end process;
 
 	phi_edge_prev_next <= phi2_sync;
 
@@ -135,12 +174,12 @@ begin
 	phi2_rising_edge <= not(phi_edge_prev_reg) and phi2_sync;
 
 	process(registered_read_data_reg, data_out,
-		registered_drive_bus_reg, drive_data_out,
+		registered_drive_bus_reg, drive_data_out, bus_ack,
 		bus_drive_reg,bus_data_out_reg, 
 		phi2_rising_edge,
 		phi2_falling_edge,
-		phi_cs_reg,
-		phi_rw_n_reg,
+		clk_cs_reg,
+		clk_rw_n_reg,
 		state_reg)
 	begin
 		-- maintain snap (only read bus when safe!)
@@ -199,13 +238,11 @@ begin
 		state_next <= state_reg;
 		case (state_reg) is
 			when state_wait_addrctl =>
-				registered_read_data_next <= data_out;
-				registered_drive_bus_next <= drive_data_out;
-				if (phi2_rising_edge='1' and phi_cs_reg='1') then
+				if (phi2_rising_edge='1' and clk_cs_reg='1') then
 					-- snap control signals, should be stable by now
-					if (phi_rw_n_reg='1') then -- read
+					if (clk_rw_n_reg='1') then -- read
 						internal_memory_request <= '1';
-						state_next <= state_read_output;
+						state_next <= state_read_wait;
 					else
 						state_next <= state_write_request;
 					end if;
@@ -213,6 +250,17 @@ begin
 			when state_write_request =>
 				if (phi2_falling_edge='1') then
 					internal_memory_request <= '1';
+					state_next <= state_wait_addrctl;
+				end if;
+			when state_read_wait =>
+				-- the data is taken when the bus says it is valid (the bus may be shared, and
+				-- some reads, e.g. sample RAM, only have their data a cycle later)
+				if (bus_ack='1') then
+					registered_read_data_next <= data_out;
+					registered_drive_bus_next <= drive_data_out;
+					state_next <= state_read_output;
+				end if;
+				if (phi2_falling_edge='1') then -- no answer: don't drive
 					state_next <= state_wait_addrctl;
 				end if;
 			when state_read_output =>
@@ -229,10 +277,10 @@ begin
 	bus_data_out <= bus_data_out_reg;
 	bus_drive <= bus_drive_reg;
 	bus_request <= internal_memory_request;
-	addr_in <= phi_addr_reg;
-	data_in <= phi_data_reg;
-	rw_n <= phi_rw_n_reg;	
-	CS <= phi_cs_reg;
+	addr_in <= clk_addr_reg;
+	data_in <= clk_data_reg;
+	rw_n <= clk_rw_n_reg;	
+	CS <= clk_cs_reg;
 
 	enable_cycle <= phi2_falling_edge_reg;
 	enable_double_cycle <= phi2_either_edge_reg;

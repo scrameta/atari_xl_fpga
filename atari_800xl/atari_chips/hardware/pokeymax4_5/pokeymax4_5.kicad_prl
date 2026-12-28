@@ -9,17 +9,12 @@
     ],
     "hidden_nets": [
       "+5VA",
-      "unconnected-(U4-IO_UNUSED-PadE1)_25",
-      "unconnected-(U4-IO_UNUSED-PadE1)_19",
-      "unconnected-(U4-IO_UNUSED-PadE1)_6",
-      "unconnected-(U4-IO_UNUSED-PadE1)_5",
-      "unconnected-(U4-IO_UNUSED-PadE1)_4",
-      "+3.3VA",
-      "+2V5",
-      "+5V",
-      "+3.3V",
       "GND",
-      "Net-(U2-OUT2)"
+      "+3.3V",
+      "+5V",
+      "Net-(U2-OUT2)",
+      "+2V5",
+      "+3.3VA"
     ],
     "high_contrast_mode": 0,
     "net_color_mode": 1,
@@ -31,6 +26,7 @@
       "vias": 1.0,
       "zones": 0.6
     },
+    "prototype_zone_fills": false,
     "selection_filter": {
       "dimensions": true,
       "footprints": true,
@@ -65,10 +61,11 @@
       "conflict_shadows",
       "shapes"
     ],
-    "visible_layers": "00000000_00000000_000030f4_80000033",
+    "visible_layers": "00000000_00000000_000030f4_80000065",
     "zone_display_mode": 0
   },
   "git": {
+    "integration_disabled": false,
     "repo_password": "",
     "repo_type": "",
     "repo_username": "",
@@ -128,6 +125,7 @@
     "filter_text": "",
     "group_by_constraint": false,
     "group_by_netclass": false,
+    "show_time_domain_details": false,
     "show_unconnected_nets": false,
     "show_zero_pad_nets": false,
     "sort_ascending": true,
@@ -138,6 +136,7 @@
     "files": []
   },
   "schematic": {
+    "hierarchy_collapsed": [],
     "selection_filter": {
       "graphics": true,
       "images": true,
@@ -145,6 +144,7 @@
       "lockedItems": false,
       "otherItems": true,
       "pins": true,
+      "ruleAreas": true,
       "symbols": true,
       "text": true,
       "wires": true
