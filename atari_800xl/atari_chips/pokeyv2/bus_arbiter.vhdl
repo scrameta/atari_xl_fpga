@@ -23,10 +23,13 @@ use work.CommonFunctions.all;
 -- waits until it is done: 1 clock, or up to 8 for a page in the RAMs' ninth bits.
 -- A CPU write to RAMDATAINC after a read of it waits 1 clock too, while the read's step of the
 -- address is undone (sample/top.vhdl).
+-- Without the copper the CPU's address and write data go straight to the device bus. Gating them for a
+-- master that isn't there costs logic in every register behind it.
 ENTITY bus_arbiter IS
 GENERIC
 (
-	enable_sample : integer := 0
+	enable_sample : integer := 0;
+	enable_copper : integer := 0
 );
 PORT
 (
@@ -100,8 +103,22 @@ BEGIN
 	cpu_has_bus <= cpu_access or cpu_after_reg;
 
 	-- copper
-	copper_access <= COPPER_REQUEST and not(cpu_access) and not(cpu_after_reg) and
-		not(AMY_FULL and COPPER_WRITE_ENABLE and to_sl(COPPER_ADDR(7 downto 2)="110000"));
+	copper_on : if enable_copper=1 generate
+		copper_access <= COPPER_REQUEST and not(cpu_access) and not(cpu_after_reg) and
+			not(AMY_FULL and COPPER_WRITE_ENABLE and to_sl(COPPER_ADDR(7 downto 2)="110000"));
+
+		ADDR <= CPU_ADDR when cpu_has_bus='1' else COPPER_ADDR;
+		WRITE_DATA <= CPU_WRITE_DATA when cpu_has_bus='1' else COPPER_WRITE_DATA;
+		WRITE_N <= CPU_WRITE_N when cpu_has_bus='1' else not(COPPER_WRITE_ENABLE);
+	end generate copper_on;
+
+	copper_off : if enable_copper=0 generate
+		copper_access <= '0';
+
+		ADDR <= CPU_ADDR;
+		WRITE_DATA <= CPU_WRITE_DATA;
+		WRITE_N <= CPU_WRITE_N;
+	end generate copper_off;
 
 	-- output
 	CPU_ACK <= cpu_after_reg;
@@ -111,8 +128,5 @@ BEGIN
 		when enable_sample=1 and CPU_ADDR="10000111" else '0';
 
 	REQUEST <= cpu_access or copper_access;
-	ADDR <= CPU_ADDR when cpu_has_bus='1' else COPPER_ADDR;
-	WRITE_DATA <= CPU_WRITE_DATA when cpu_has_bus='1' else COPPER_WRITE_DATA;
-	WRITE_N <= CPU_WRITE_N when cpu_has_bus='1' else not(COPPER_WRITE_ENABLE);
 
 END vhdl;

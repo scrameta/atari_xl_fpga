@@ -405,7 +405,7 @@ my %variants =
 				"a6_bit" => 3,
 				"a7_bit" => 19,  #use CS1
 				"cs1_bit" => 20, #force high
-				"optimisearea" => 2,
+				"optimisearea" => 3,
 				"sigmadelta_implementation" => 2,
 				"enable_sio_fifo" => 1,
 				"sample_ram_size" => 43008,  # 42K in 41 M9Ks, the 42nd is the SIO FIFO
@@ -1501,6 +1501,11 @@ foreach my $typeboard (sort keys %variants)
 				{
 					`echo 'set_global_assignment -name CYCLONEII_OPTIMIZATION_TECHNIQUE AREA' >>$type.qsf`;
 					`echo 'set_global_assignment -name REMOVE_REDUNDANT_LOGIC_CELLS ON' >>$type.qsf`;
+				}
+				# 3: and synthesis doesn't spend logic on speed. Only for a core that is full to the last LAB.
+				if ($spec->{"optimisearea"} >= 3)
+				{
+					`echo 'set_global_assignment -name SYNTH_TIMING_DRIVEN_SYNTHESIS OFF' >>$type.qsf`;
 				}
 			}
 			else

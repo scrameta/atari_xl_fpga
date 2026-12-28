@@ -429,7 +429,8 @@ PORT MAP
 arbiter : entity work.bus_arbiter
 GENERIC MAP
 (
-	enable_sample => enable_sample
+	enable_sample => enable_sample,
+	enable_copper => enable_copper
 )
 PORT MAP
 (
