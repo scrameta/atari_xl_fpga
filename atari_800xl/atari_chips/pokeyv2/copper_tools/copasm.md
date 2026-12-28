@@ -2,7 +2,7 @@
 
 `copasm.py` turns copper assembly source into the bytes to load into sample RAM. It's one Python 3
 file and needs nothing else. The instructions are those of
-[copper_spec.md](../sample/copper_spec.md), section 3, written the same way.
+[copper_spec.md](../../../common/rtl/pokeymax/sample/copper_spec.md), section 3, written the same way.
 
 [amycop.cop](../AMY/players/note_engine/src/amycop.cop) and [amyvoice.cop](../AMY/players/note_engine/src/amyvoice.cop) are a complete, commented program: the
 note engine that the three AMY players use.

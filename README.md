@@ -130,7 +130,7 @@ Gerbers, and each chip has simulation scripts and testbenches
 
 | Chip | Folder(s) | Status |
 | --- | --- | --- |
-| **POKEY** (PokeyMAX) | `pokey`, `pokeyv2`, `pokey_digi` | **Works — matured into a full product.** Won the ABBUC hardware competition and is actively developed as PokeyMAX. |
+| **POKEY** (PokeyMAX) | `pokey`, `pokeyv2`, `pokey_digi` | **Works — matured into a full product.** Won the ABBUC hardware competition and is actively developed as PokeyMAX. `pokeyv2` is the board; the core is shared, in `common/rtl/pokeymax`. |
 | **GTIA** | `gtia` | Works well; used as the author's main GTIA. Developed and working prior to Sophia. |
 | **Sally (6502)** | `sally` | Works, but sees little use; HALT timing is not fully verified. |
 | **ANTIC** | `antic` | Incomplete — the DMA timing was never fully nailed down. |

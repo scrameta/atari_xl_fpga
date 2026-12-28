@@ -63,6 +63,9 @@ flowchart LR
 
 ## Files
 
+The VHDL is part of the shared PokeyMAX core, in the submodule: `atari_800xl/common/rtl/pokeymax/AMY`
+(`vhdl/` below). The documents and the players are here.
+
 | file | what it is |
 |---|---|
 | `vhdl/amy1_top.vhd` | PokeyMAX wrapper: memory loader, `ce`, host write FIFO, stereo output, the note engine (`ENGINE`) |
