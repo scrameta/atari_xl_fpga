@@ -1,4 +1,7 @@
-# WAVs at 44100Hz from raw/, and how far exact and formula are from flash
+# WAVs at 44100Hz from raw/, how far exact and formula are from flash, and a page to compare them by ear
+import base64
+import json
+import os
 import numpy as np
 from fractions import Fraction
 from scipy.io import wavfile
@@ -8,6 +11,9 @@ TICK = 58333333 / 57
 ratio = Fraction(44100 / (TICK / 8)).limit_denominator(1500)
 no_dc = butter(2, 25, 'hp', fs=44100, output='sos')
 no_thump = butter(4, 45, 'hp', fs=44100, output='sos')
+
+info = {}
+wavs = {}
 
 
 def rms(x):
@@ -21,7 +27,15 @@ for sound in ('st', 'pt', 'ps', 'pst', 'tune'):
         audio = [sosfilt(no_dc, a) for a in audio]
         gain = 0.89 * 32767 / max(1, max(np.abs(a).max() for a in audio))      # the same for all three
         for a, method in zip(audio, ('flash', 'exact', 'formula')):
-            wavfile.write('%s-%s-%s.wav' % (name, sound, method), 44100, np.round(a * gain).astype('<i2'))
+            wav = '%s-%s-%s' % (name, sound, method)
+            wavfile.write(wav + '.wav', 44100, np.round(a * gain).astype('<i2'))
+            wavs[wav] = base64.b64encode(open(wav + '.wav', 'rb').read()).decode()
         a = [sosfilt(no_thump, x) for x in audio]
-        print('%s %-4s difference from flash: exact %.1f%%, formula %.1f%%' % (
-            name, sound, *(100 * rms(x - a[0]) / max(rms(a[0]), 1e-9) for x in a[1:])))
+        diff = [100 * rms(x - a[0]) / max(rms(a[0]), 1e-9) for x in a]
+        info['%s-%s' % (name, sound)] = {'d': [round(d, 1) for d in diff]}
+        print('%s %-4s difference from flash: exact %.1f%%, formula %.1f%%' % (name, sound, diff[1], diff[2]))
+
+page = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'player.html')).read()
+page = page.replace('/*INFO*/', json.dumps(info)).replace('/*WAVS*/', json.dumps(wavs))
+open('compare.html', 'w').write(page)
+print('open compare.html in a browser to switch between the three while playing')

@@ -7,7 +7,7 @@
   The VHDL (`SID/wave_formula*.vhdl` in the common repo) is a simpler and slightly different version of
   this, with its own constants in `SID/wave_constants.vhdl`.
 - `sound/`: plays a tune on the SID VHDL in simulation, with the waves from flash, exact logic and the
-  formula, and writes WAVs. See the top of `sound/run.sh`.
+  formula, and writes WAVs and a page (`compare.html`) to switch between them while playing. See the top of `sound/run.sh`.
 
 Both models print their error against the captures: `./sid_circuit.py ../sidwaves`. They need numpy.
 The generator of the exact logic is `rtl/pokeymax/tb_sid_waves/make_wave_logic.py` in the common repo.

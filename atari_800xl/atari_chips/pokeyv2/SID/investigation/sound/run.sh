@@ -1,6 +1,7 @@
 #!/bin/bash
 # Play the SID VHDL (SID_pair) in simulation and write WAVs, with the combined waves from
 # flash, exact logic and the formula (wave_logic 0, 1 and 2). One SID is an 8580, the other a 6581.
+# Also writes compare.html, a player that switches between the three. It has the sounds inside.
 #   ./run.sh <out dir> [common repo] [ticks]   all sounds. Takes about 30 minutes on 4 cores,
 #                                              or stop each sound after so many 1MHz ticks
 #   ./run.sh check <out dir> [common repo]     compare 3000 ticks with GHDL's simulation of the VHDL
