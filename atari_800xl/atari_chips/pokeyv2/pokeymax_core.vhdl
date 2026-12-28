@@ -179,6 +179,7 @@ ARCHITECTURE vhdl OF pokeymax_core IS
 	signal CONFIG_PAGE2 : std_logic;
 	signal CONFIG_ENABLE : std_logic;
 	signal FLASH_REGS_DO : std_logic_vector(7 downto 0);
+	signal CONFIG_LOAD_ADDR : std_logic_vector(0 downto 0);
 
 	signal SATURATE : std_logic;
 	signal CHANNEL_MODE : std_logic;
@@ -398,7 +399,7 @@ PORT MAP
 	SIO_EXT_DO => SIO_EXT_DO,
 
 	LOAD_ENABLE => CONFIG_FLASH_COMPLETE,
-	LOAD_ADDR => CONFIG_FLASH_ADDR,
+	LOAD_ADDR => CONFIG_LOAD_ADDR,
 	LOAD_DATA => FLASH_DO,
 
 	CONFIG_ENABLE => CONFIG_ENABLE,
@@ -456,7 +457,7 @@ config_flash_on : if enable_flash=1 generate
 
 		CONFIG_FLASH_REQUEST => CONFIG_FLASH_REQUEST,
 		CONFIG_FLASH_COMPLETE => CONFIG_FLASH_COMPLETE,
-		CONFIG_FLASH_ADDR => CONFIG_FLASH_ADDR
+		CONFIG_FLASH_ADDR => CONFIG_LOAD_ADDR
 	);
 end generate config_flash_on;
 
@@ -468,8 +469,10 @@ config_flash_off : if enable_flash=0 generate
 	CPU_FLASH_DATA <= (others=>'0');
 	CPU_FLASH_WRITE_N <= '1';
 	CONFIG_FLASH_REQUEST <= '0';
-	CONFIG_FLASH_ADDR <= "0";
+	CONFIG_LOAD_ADDR <= "0";
 end generate config_flash_off;
+
+CONFIG_FLASH_ADDR <= CONFIG_LOAD_ADDR;
 
 --------------------------------------------------------
 -- PRIMARY POKEY
