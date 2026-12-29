@@ -314,9 +314,18 @@ end component;
 	signal SDRAM_WRITE_ENABLE : std_logic;
 	signal SDRAM_ADDR : STD_LOGIC_VECTOR(22 DOWNTO 0);
 	signal SDRAM_DO : STD_LOGIC_VECTOR(31 DOWNTO 0);
-	constant sdram_ports : natural := 1; -- of sdram_multiport
+	-- sdram_multiport's ports. Port 0 always goes first
+	constant sdram_port_atari : natural := 0;
+	constant sdram_port_sample : natural := 1;
+	constant sdram_ports : natural := 2;
 	signal sdram_port_request : sdram_request_array(0 to sdram_ports-1);
 	signal sdram_port_response : sdram_response_array(0 to sdram_ports-1);
+	signal SAMPLE_RAM_REQUEST : std_logic;
+	signal SAMPLE_RAM_READY : std_logic;
+	signal SAMPLE_RAM_WRITE_ENABLE : std_logic;
+	signal SAMPLE_RAM_ADDR : std_logic_vector(15 downto 0);
+	signal SAMPLE_RAM_WRITE_DATA : std_logic_vector(7 downto 0);
+	signal SAMPLE_RAM_READ_DATA : std_logic_vector(7 downto 0);
 	
 	signal ANTIC_REFRESH : std_logic;
 	
@@ -602,6 +611,10 @@ GPIO(12) <= state_reg_out(0);
 GPIO(13) <= state_reg_out(1);
 
 old_sdram_gen : if new_sdram=0 generate
+	-- PokeyMAX's samples come through the address decoder
+	SAMPLE_RAM_READY <= '0';
+	SAMPLE_RAM_READ_DATA <= (others=>'0');
+
 	sdram_adaptor : entity work.sdram_statemachine
 	GENERIC MAP(ADDRESS_WIDTH => 22,
 				AP_BIT => 10,
@@ -640,7 +653,7 @@ old_sdram_gen : if new_sdram=0 generate
 end generate;
 
 new_sdram_gen : if new_sdram=1 generate
-	-- All that goes through the address decoder: 6502, Antic, ZPU and PokeyMAX's samples
+	-- All that goes through the address decoder: 6502, Antic and ZPU
 	sdram_cache1 : entity work.sdram_cache
 	GENERIC MAP
 	(
@@ -661,11 +674,32 @@ new_sdram_gen : if new_sdram=1 generate
 		LONGWORD_ACCESS => PBI_WIDTH_32BIT_ACCESS,
 		COMPLETE => SDRAM_REQUEST_COMPLETE,
 		DATA_OUT => SDRAM_DO,
-		REQ => sdram_port_request(0),
-		RSP => sdram_port_response(0)
+		REQ => sdram_port_request(sdram_port_atari),
+		RSP => sdram_port_response(sdram_port_atari)
 	);
 
-	-- For another port: raise sdram_ports, and connect sdram_port_request(1) and sdram_port_response(1)
+	-- PokeyMAX's samples: 64KB at the start of bank 1
+	sdram_sample1 : entity work.sdram_byte_port
+	GENERIC MAP
+	(
+		address_width => 16,
+		base => "01"&"000"&x"00000"
+	)
+	PORT MAP
+	(
+		CLK => CLK,
+		RESET_N => RESET_N,
+		REQUEST => SAMPLE_RAM_REQUEST,
+		WRITE_ENABLE => SAMPLE_RAM_WRITE_ENABLE,
+		ADDR => SAMPLE_RAM_ADDR,
+		WRITE_DATA => SAMPLE_RAM_WRITE_DATA,
+		READY => SAMPLE_RAM_READY,
+		READ_DATA => SAMPLE_RAM_READ_DATA,
+		REQ => sdram_port_request(sdram_port_sample),
+		RSP => sdram_port_response(sdram_port_sample)
+	);
+
+	-- For another port: raise sdram_ports, and connect its element of sdram_port_request and sdram_port_response
 	sdram_multiport1 : entity work.sdram_multiport
 	GENERIC MAP
 	(
@@ -1124,6 +1158,7 @@ atari800 : entity work.atari800core
 		psg => psg,
 		sample => sample,
 		copper => copper,
+		sample_ram_port => new_sdram,
 		sample_ram_fast_bits => 11*copper, -- 2K in block RAM for the copper
 		amy => amy,
 		sio_fifo => sio_fifo,
@@ -1218,6 +1253,12 @@ atari800 : entity work.atari800core
 		SDRAM_WRITE_ENABLE => SDRAM_WRITE_ENABLE,
 		SDRAM_ADDR => SDRAM_ADDR,
 		SDRAM_DO => SDRAM_DO,
+		SAMPLE_RAM_REQUEST => SAMPLE_RAM_REQUEST,
+		SAMPLE_RAM_ADDR => SAMPLE_RAM_ADDR,
+		SAMPLE_RAM_WRITE_ENABLE => SAMPLE_RAM_WRITE_ENABLE,
+		SAMPLE_RAM_WRITE_DATA => SAMPLE_RAM_WRITE_DATA,
+		SAMPLE_RAM_READY => SAMPLE_RAM_READY,
+		SAMPLE_RAM_READ_DATA => SAMPLE_RAM_READ_DATA,
 
 		ANTIC_REFRESH => ANTIC_REFRESH,
 		ANTIC_TURBO => ANTIC_TURBO,
