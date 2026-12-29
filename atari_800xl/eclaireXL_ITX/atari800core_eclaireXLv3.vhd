@@ -349,7 +349,6 @@ end component;
 	signal vbxe_blitter_wr_en : std_logic;
 	signal vbxe_blitter_request_complete : std_logic;
 	signal vbxe_on : std_logic;
-	signal vbxe_io : std_logic;
 	signal sdram_port_request : sdram_request_array(0 to sdram_ports-1);
 	signal sdram_port_response : sdram_response_array(0 to sdram_ports-1);
 	signal SAMPLE_RAM_REQUEST : std_logic;
@@ -914,13 +913,11 @@ PORTB_gen:
 	SIO_OUT <= ASIO_TXD when ASIO_TXD='0' else 'Z';
 
 	-- Cartridge/PBI
-	pbi_disable <= antic_turbo when speed_6502="000001" else '1';
+	-- Off with VBXE too: the PBI would answer for its registers, and takes half of each cycle, which VBXE's memory needs
+	pbi_disable <= antic_turbo when speed_6502="000001" and vbxe_on='0' else '1';
 	--pbi_disable <= '1';
 	--pbi_disable <= '0' when speed_6502="101001" else '1';
 	--pbi_disable <= '0';
-
-	-- VBXE's registers at $D640-$D67F are in the core, so the PBI must not answer for them
-	vbxe_io <= vbxe_on when bus_addr_out(15 downto 6)="1101011001" else '0';
 
 bus_adaptor : ENTITY work.pbi6502
 PORT MAP
@@ -932,7 +929,6 @@ PORT MAP
 	ENABLE_179_EARLY =>enable_179_early,
 
 	REQUEST => pbi_request, 
-	MMU_IO_INT => vbxe_io,
 	ADDR_IN => pbi_addr,
 	DATA_IN => pbi_write_data(7 downto 0), -- TODO, how about reads, need to expose them on the bus for anything?
 	WRITE_IN => pbi_write_enable,
