@@ -32,6 +32,7 @@ ENTITY atari800core_eclaireXL IS
 		amy : integer := 0;
 		sio_fifo : integer := 0;
 		audio_routing : integer := 0;
+		enable_vbxe : integer := 0; -- 1:VBXE at $D640, with its memory in the SDRAM. Needs new_sdram=1. S-Video and composite only show GTIA's picture
 		new_sdram : integer := 1 -- 0:sdram_statemachine, 1:sdram_cache and sdram_multiport
 	);
 	PORT
@@ -315,9 +316,39 @@ end component;
 	signal SDRAM_ADDR : STD_LOGIC_VECTOR(22 DOWNTO 0);
 	signal SDRAM_DO : STD_LOGIC_VECTOR(31 DOWNTO 0);
 	-- sdram_multiport's ports. Port 0 always goes first
-	constant sdram_port_atari : natural := 0;
-	constant sdram_port_sample : natural := 1;
-	constant sdram_ports : natural := 2;
+	constant vbxe : integer := enable_vbxe*new_sdram;
+	constant sdram_port_atari : natural := 0;          -- first in priority. With VBXE's MEMAC
+	constant sdram_port_vbxe_display : natural := 1;   -- only with VBXE
+	constant sdram_port_sample : natural := 1+vbxe;
+	constant sdram_port_vbxe_blitter : natural := 3;   -- only with VBXE
+	constant sdram_ports : natural := 2+2*vbxe;
+	signal sdram_cache_request : sdram_request_t;
+	signal sdram_cache_response : sdram_response_t;
+
+	-- VBXE, see atari800core
+	signal vbxe_vram_addr : std_logic_vector(18 downto 0);
+	signal vbxe_vram_data_in : std_logic_vector(7 downto 0);
+	signal vbxe_vram_request : std_logic;
+	signal vbxe_vram_request_complete : std_logic;
+	signal vbxe_vram_stream : std_logic_vector(1 downto 0);
+	signal vbxe_overlay_next : std_logic_vector(18 downto 0);
+	signal vbxe_xdl_next : std_logic_vector(18 downto 0);
+	signal vbxe_map_next : std_logic_vector(18 downto 0);
+	signal vbxe_read_ahead : std_logic_vector(2 downto 0);
+	signal vbxe_drop : std_logic_vector(2 downto 0);
+	signal vbxe_memac_addr : std_logic_vector(18 downto 0);
+	signal vbxe_memac_data : std_logic_vector(7 downto 0);
+	signal vbxe_memac_data_in : std_logic_vector(7 downto 0);
+	signal vbxe_memac_request : std_logic;
+	signal vbxe_memac_wr_en : std_logic;
+	signal vbxe_memac_request_complete : std_logic;
+	signal vbxe_blitter_addr : std_logic_vector(18 downto 0);
+	signal vbxe_blitter_data : std_logic_vector(7 downto 0);
+	signal vbxe_blitter_data_in : std_logic_vector(7 downto 0);
+	signal vbxe_blitter_request : std_logic;
+	signal vbxe_blitter_wr_en : std_logic;
+	signal vbxe_blitter_request_complete : std_logic;
+	signal vbxe_on : std_logic;
 	signal sdram_port_request : sdram_request_array(0 to sdram_ports-1);
 	signal sdram_port_response : sdram_response_array(0 to sdram_ports-1);
 	signal SAMPLE_RAM_REQUEST : std_logic;
@@ -428,7 +459,11 @@ end component;
 	-- scandoubler
 	signal half_scandouble_enable_reg : std_logic;
 	signal half_scandouble_enable_next : std_logic;
-	signal ATARI_COLOUR : std_logic_vector(7 downto 0);
+	signal ATARI_COLOUR : std_logic_vector(7 downto 0); -- GTIA's, before the palette
+	signal GTIA_COLOUR : std_logic_vector(7 downto 0);
+	signal CORE_R : std_logic_vector(7 downto 0); -- RGB with VBXE
+	signal CORE_G : std_logic_vector(7 downto 0);
+	signal CORE_B : std_logic_vector(7 downto 0);
 
 	-- freezer
 	signal freezer_enable : std_logic;
@@ -674,9 +709,75 @@ new_sdram_gen : if new_sdram=1 generate
 		LONGWORD_ACCESS => PBI_WIDTH_32BIT_ACCESS,
 		COMPLETE => SDRAM_REQUEST_COMPLETE,
 		DATA_OUT => SDRAM_DO,
-		REQ => sdram_port_request(sdram_port_atari),
-		RSP => sdram_port_response(sdram_port_atari)
+		REQ => sdram_cache_request,
+		RSP => sdram_cache_response
 	);
+
+	no_vbxe_gen : if vbxe=0 generate
+		sdram_port_request(sdram_port_atari) <= sdram_cache_request;
+		sdram_cache_response <= sdram_port_response(sdram_port_atari);
+
+		vbxe_vram_data_in <= (others=>'0');
+		vbxe_vram_request_complete <= '0';
+		vbxe_memac_data_in <= (others=>'0');
+		vbxe_memac_request_complete <= '0';
+		vbxe_blitter_data_in <= (others=>'0');
+		vbxe_blitter_request_complete <= '0';
+	end generate;
+
+	-- VBXE's 512KB: banks 2 and 3
+	vbxe_gen : if vbxe=1 generate
+		signal memac_request : sdram_request_t;
+		signal memac_response : sdram_response_t;
+	begin
+		vbxe_sdram1 : entity work.vbxe_sdram
+		PORT MAP
+		(
+			CLK => CLK,
+			RESET_N => RESET_N,
+			DISPLAY_REQUEST => vbxe_vram_request,
+			DISPLAY_STREAM => vbxe_vram_stream,
+			DISPLAY_ADDR => vbxe_vram_addr,
+			DISPLAY_COMPLETE => vbxe_vram_request_complete,
+			DISPLAY_DATA => vbxe_vram_data_in,
+			OVERLAY_NEXT => vbxe_overlay_next,
+			XDL_NEXT => vbxe_xdl_next,
+			MAP_NEXT => vbxe_map_next,
+			READ_AHEAD => vbxe_read_ahead,
+			DROP => vbxe_drop,
+			MEMAC_REQUEST => vbxe_memac_request,
+			MEMAC_WRITE_ENABLE => vbxe_memac_wr_en,
+			MEMAC_ADDR => vbxe_memac_addr,
+			MEMAC_WRITE_DATA => vbxe_memac_data,
+			MEMAC_COMPLETE => vbxe_memac_request_complete,
+			MEMAC_READ_DATA => vbxe_memac_data_in,
+			BLITTER_REQUEST => vbxe_blitter_request,
+			BLITTER_WRITE_ENABLE => vbxe_blitter_wr_en,
+			BLITTER_ADDR => vbxe_blitter_addr,
+			BLITTER_WRITE_DATA => vbxe_blitter_data,
+			BLITTER_COMPLETE => vbxe_blitter_request_complete,
+			BLITTER_READ_DATA => vbxe_blitter_data_in,
+			DISPLAY_REQ => sdram_port_request(sdram_port_vbxe_display),
+			DISPLAY_RSP => sdram_port_response(sdram_port_vbxe_display),
+			MEMAC_REQ => memac_request,
+			MEMAC_RSP => memac_response,
+			BLITTER_REQ => sdram_port_request(sdram_port_vbxe_blitter),
+			BLITTER_RSP => sdram_port_response(sdram_port_vbxe_blitter)
+		);
+
+		sdram_share1 : entity work.sdram_share
+		PORT MAP
+		(
+			CLK => CLK,
+			RESET_N => RESET_N,
+			A_REQ => sdram_cache_request,
+			A_RSP => sdram_cache_response,
+			B_REQ => memac_request,
+			B_RSP => memac_response,
+			REQ => sdram_port_request(sdram_port_atari),
+			RSP => sdram_port_response(sdram_port_atari)
+		);
+	end generate;
 
 	-- PokeyMAX's samples: 64KB at the start of bank 1
 	sdram_sample1 : entity work.sdram_byte_port
@@ -706,6 +807,7 @@ new_sdram_gen : if new_sdram=1 generate
 		ports => sdram_ports,
 		row_width => 13,
 		column_width => 9,
+		max_wait => (0=>32,1=>32,2=>64,3=>255),
 		fast_command => 0             -- 1 is a clock faster on each miss, but needs sdram_multiport.sdc
 	)
 	PORT MAP
@@ -811,7 +913,8 @@ PORTB_gen:
 	SIO_OUT <= ASIO_TXD when ASIO_TXD='0' else 'Z';
 
 	-- Cartridge/PBI
-	pbi_disable <= antic_turbo when speed_6502="000001" else '1';
+	-- Off with VBXE too: the PBI would answer for its registers, and takes half of each cycle, which VBXE's memory needs
+	pbi_disable <= antic_turbo when speed_6502="000001" and vbxe_on='0' else '1';
 	--pbi_disable <= '1';
 	--pbi_disable <= '0' when speed_6502="101001" else '1';
 	--pbi_disable <= '0';
@@ -912,28 +1015,61 @@ PORT MAP
 
 	half_scandouble_enable_next <= not(half_scandouble_enable_reg);
 
-scandoubler : entity work.scandoubler
-GENERIC MAP
-(
-	video_bits=>8
-)
-PORT MAP(CLK => CLK,
-		 RESET_N => RESET_N and SDRAM_RESET_N and not(reset_atari),
-		 VGA => scandouble,
-		 COMPOSITE_ON_HSYNC => csync,
-		 colour_enable => half_scandouble_enable_reg,
-		 doubled_enable => '1',
-	 	 scanlines_on => scanlines,
-		 vsync_in => VIDEO_VS,
-		 hsync_in => VIDEO_HS,
-		 csync_in => VIDEO_CS,
-		 pal => PAL,
-		 colour_in => ATARI_COLOUR,
-		 VSYNC => VIDEO_VSYNC,
-		 HSYNC => VIDEO_HSYNC,
-		 B => VIDEO_B,
-		 G => VIDEO_G,
-		 R => VIDEO_R);
+-- without VBXE the core gives GTIA's colour, and each output has its own palette. With VBXE the core gives RGB
+vbxe_on <= '1' when vbxe=1 else '0';
+ATARI_COLOUR <= GTIA_COLOUR when vbxe=1 else CORE_B;
+
+colour_scandoubler_gen : if vbxe=0 generate
+	scandoubler : entity work.scandoubler
+	GENERIC MAP
+	(
+		video_bits=>8
+	)
+	PORT MAP(CLK => CLK,
+			 RESET_N => RESET_N and SDRAM_RESET_N and not(reset_atari),
+			 VGA => scandouble,
+			 COMPOSITE_ON_HSYNC => csync,
+			 colour_enable => half_scandouble_enable_reg,
+			 doubled_enable => '1',
+		 	 scanlines_on => scanlines,
+			 vsync_in => VIDEO_VS,
+			 hsync_in => VIDEO_HS,
+			 csync_in => VIDEO_CS,
+			 pal => PAL,
+			 colour_in => ATARI_COLOUR,
+			 VSYNC => VIDEO_VSYNC,
+			 HSYNC => VIDEO_HSYNC,
+			 B => VIDEO_B,
+			 G => VIDEO_G,
+			 R => VIDEO_R);
+end generate;
+
+rgb_scandoubler_gen : if vbxe=1 generate
+	scandoubler : entity work.scandoubler_rgb
+	GENERIC MAP
+	(
+		video_bits=>8
+	)
+	PORT MAP(CLK => CLK,
+			 RESET_N => RESET_N and SDRAM_RESET_N and not(reset_atari),
+			 VGA => scandouble,
+			 COMPOSITE_ON_HSYNC => csync,
+			 colour_enable => half_scandouble_enable_reg,
+			 doubled_enable => '1',
+		 	 scanlines_on => scanlines,
+			 vsync_in => VIDEO_VS,
+			 hsync_in => VIDEO_HS,
+			 csync_in => VIDEO_CS,
+			 pal => PAL,
+			 colour_in_r => CORE_R,
+			 colour_in_g => CORE_G,
+			 colour_in_b => CORE_B,
+			 VSYNC => VIDEO_VSYNC,
+			 HSYNC => VIDEO_HSYNC,
+			 B => VIDEO_B,
+			 G => VIDEO_G,
+			 R => VIDEO_R);
+end generate;
 
 pll_acore_inst : pll_acore
 PORT MAP(refclk => CLOCK_50,
@@ -1151,6 +1287,9 @@ atari800 : entity work.atari800core
 		cycle_length => 32,
 		video_bits => 8,
 		palette => 0,
+		enable_vbxe => vbxe,
+		vbxe_split_memory => vbxe,
+		vbxe_palette_path => "common/a8core/vbxe/", -- in the build directory
 		internal_ram => internal_ram,
 		freezer_debug => 1,
 		sid => sid,
@@ -1173,9 +1312,10 @@ atari800 : entity work.atari800core
 		VIDEO_VS => VIDEO_VS,
 		VIDEO_HS => VIDEO_HS,
 		VIDEO_CS => VIDEO_CS,
-		VIDEO_B => ATARI_COLOUR,
-		VIDEO_G => open,
-		VIDEO_R => open,
+		GTIA_COLOUR => GTIA_COLOUR,
+		VIDEO_B => CORE_B,
+		VIDEO_G => CORE_G,
+		VIDEO_R => CORE_R,
 		VIDEO_BLANK => VIDEO_BLANK,
 		VIDEO_BURST => VIDEO_BURST,
 		VIDEO_START_OF_FIELD => open,
@@ -1284,6 +1424,32 @@ atari800 : entity work.atari800core
 		DMA_ADDR => dma_addr_fetch,
 		DMA_WRITE_DATA => dma_write_data,
 		MEMORY_READY_DMA => dma_memory_ready,
+
+		VBXE_SWITCH => vbxe_on,
+		vbxe_vram_addr => vbxe_vram_addr,
+		vbxe_vram_data => open,
+		vbxe_vram_data_in => vbxe_vram_data_in,
+		vbxe_vram_request => vbxe_vram_request,
+		vbxe_vram_wr_en => open,
+		vbxe_vram_request_complete => vbxe_vram_request_complete,
+		vbxe_vram_stream => vbxe_vram_stream,
+		vbxe_overlay_next => vbxe_overlay_next,
+		vbxe_xdl_next => vbxe_xdl_next,
+		vbxe_map_next => vbxe_map_next,
+		vbxe_read_ahead => vbxe_read_ahead,
+		vbxe_drop => vbxe_drop,
+		vbxe_memac_addr => vbxe_memac_addr,
+		vbxe_memac_data => vbxe_memac_data,
+		vbxe_memac_data_in => vbxe_memac_data_in,
+		vbxe_memac_request => vbxe_memac_request,
+		vbxe_memac_wr_en => vbxe_memac_wr_en,
+		vbxe_memac_request_complete => vbxe_memac_request_complete,
+		vbxe_blitter_addr => vbxe_blitter_addr,
+		vbxe_blitter_data => vbxe_blitter_data,
+		vbxe_blitter_data_in => vbxe_blitter_data_in,
+		vbxe_blitter_request => vbxe_blitter_request,
+		vbxe_blitter_wr_en => vbxe_blitter_wr_en,
+		vbxe_blitter_request_complete => vbxe_blitter_request_complete,
 
 		RAM_SELECT => ram_select,
 		CART_EMULATION_SELECT => emulated_cartridge_select,
@@ -1610,6 +1776,10 @@ end process;
 
 -- HDMI
 scandoubler_hdmi_int : work.scandoubler_hdmi
+GENERIC MAP
+(
+	rgb => vbxe
+)
 PORT MAP
 ( 
 	CLK_ATARI_IN => CLK,
@@ -1626,6 +1796,9 @@ PORT MAP
 	format => scandoubler_format,
 	colour_enable => half_scandouble_enable_reg,
 	colour_in => atari_colour,
+	colour_in_r => core_r,
+	colour_in_g => core_g,
+	colour_in_b => core_b,
 	vsync_in => VIDEO_VS,
 	hsync_in => VIDEO_HS,
 	

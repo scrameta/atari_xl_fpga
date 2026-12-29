@@ -21,7 +21,8 @@ my %variants =
 		"convert" => "v3a",
 		"sid" => 0,
 		"psg" => 1,
-		"sample" => 1
+		"sample" => 1,
+		"new_sdram" => 0 # nearly full, and some have an AS4C16M16S: the pin constraints for the new one do not cover its 2.0ns hold
 	},
 	"A4EBAv3rom" =>
 	{
@@ -37,7 +38,8 @@ my %variants =
 		"copper" => 1,
 		"amy" => 1,
 		"sio_fifo" => 1,
-		"audio_routing" => 1
+		"audio_routing" => 1,
+		"enable_vbxe" => 1
 	},
 	"A2EBArom" =>
 	{
@@ -155,6 +157,7 @@ foreach my $variant (sort keys %variants)
 	mkdir "./$dir/common/components/usbhostslave";
 	`cp ../common/rtl/components/usbhostslave/trunk/RTL/*/*.v ./$dir/common/components/usbhostslave`;
 	`cp ../common/rtl/a8core/* ./$dir/common/a8core`;
+	`cp -r ../common/rtl/a8core/vbxe ./$dir/common/a8core`;
 	`cp -r ../common/rtl/pokeymax ./$dir/common`;
 	`rm -r ./$dir/common/pokeymax/tb_* ./$dir/common/pokeymax/SID/investigation ./$dir/common/pokeymax/AMY/amy1_core_flat.vhd ./$dir/common/pokeymax/AMY/amy1_dpram_sim.vhd`;
 	`rm ./$dir/common/a8core/atari800core_helloworld.vhd`;
@@ -174,7 +177,7 @@ foreach my $variant (sort keys %variants)
 
 	my $fpga = $variants{$variant}->{"fpga"};
 	
- 	`../makeqsf ../atari800core_eclaireXL$postfix.qsf ./hdmi ./svideo ./common/a8core ./common/pokeymax ./common/pokeymax/*/ ./common/components ./common/zpu ./common/components/usbhostslave`;
+ 	`../makeqsf ../atari800core_eclaireXL$postfix.qsf ./hdmi ./svideo ./common/a8core ./common/a8core/vbxe ./common/pokeymax ./common/pokeymax/*/ ./common/components ./common/zpu ./common/components/usbhostslave`;
 
 	`echo set_global_assignment -name DEVICE $fpga >> atari800core_eclaireXL$postfix.qsf`;
 
