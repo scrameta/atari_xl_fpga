@@ -45,6 +45,9 @@ set dram_output_hold 2.5
 set dram_trace_clock 0.20
 set dram_trace_min 0.17
 set dram_trace_max 0.36
+# DQ0 to DQ15, in mm. Reads have so little to spare that each needs its own
+set dram_trace_ns_mm 0.006
+set dram_trace_dq {48.0 54.3 54.7 59.4 52.7 51.9 53.1 53.3 33.3 36.5 29.2 30.0 33.7 28.6 32.4 27.8}
 
 # The firmware sets the PLL for the video mode (firmware_eclairexl/pll/pll.c). That changes the dividers, not the phase:
 # DRAM_CLK stays 2 periods of the VCO after CLK_SDRAM. With a divider of 5 that is 3.49 to 3.52ns, not the 4.35ns that
@@ -63,7 +66,10 @@ set_output_delay -clock dram_clk -max [expr {$dram_setup + $dram_early_setup + $
 set_output_delay -clock dram_clk -min [expr {-$dram_hold + $dram_trace_min - $dram_trace_clock}] $dram_outputs
 
 # Read data: taken at the second edge of CLK_SDRAM after the edge of DRAM_CLK that it comes from
-set_input_delay -clock dram_clk -max [expr {$dram_access - $dram_early_access + $dram_trace_clock + $dram_trace_max}] $dram_dq
-set_input_delay -clock dram_clk -min [expr {$dram_output_hold - $dram_early_hold + $dram_trace_clock + $dram_trace_min}] $dram_dq
+for {set i 0} {$i < 16} {incr i} {
+  set dram_trace [expr {[lindex $dram_trace_dq $i] * $dram_trace_ns_mm}]
+  set_input_delay -clock dram_clk -max [expr {$dram_access - $dram_early_access + $dram_trace_clock + $dram_trace}] [get_ports "DRAM_DQ\[$i\]"]
+  set_input_delay -clock dram_clk -min [expr {$dram_output_hold - $dram_early_hold + $dram_trace_clock + $dram_trace}] [get_ports "DRAM_DQ\[$i\]"]
+}
 set_multicycle_path -setup -end -from [get_clocks dram_clk] \
   -to [get_clocks {pll_acore_inst|pll_acore_inst|altera_pll_i|cyclonev_pll|counter[0].output_counter|divclk}] 2
