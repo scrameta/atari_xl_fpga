@@ -1083,9 +1083,24 @@ static char const * const sound_names[] =
 	"Mono POKEY"
 };
 
+int sound_present()
+{
+	return *zpu_in2&1;
+}
+
+// for these the item is the bit in zpu_out6 that turns it off
+int option_present(int off)
+{
+	if (off == OPTION_VBXE_OFF)
+		return *zpu_in2&2;
+	if (off == OPTION_FIFO_OFF)
+		return *zpu_in2&4;
+	return freezer_rom_present;
+}
+
 void menuPrintSound(void * menuData, void * itemData)
 {
-	printf("Sound:%s", (*zpu_in2&1) ? sound_names[get_pokey_mode()] : "None");
+	printf("Sound:%s", sound_present() ? sound_names[get_pokey_mode()] : "None");
 }
 
 void menuSound(void * menuData, struct joystick_status * joy)
@@ -1093,31 +1108,25 @@ void menuSound(void * menuData, struct joystick_status * joy)
 	int mode = get_pokey_mode() + joy->x_;
 	if (mode<0) mode = 0;
 	if (mode>2) mode = 2;
-	set_pokey_mode(mode);
+	if (sound_present())
+		set_pokey_mode(mode);
 }
 
-// for these the item is the bit in zpu_out6 that turns it off
 void menuPrintOption(void * menuData, void * itemData)
 {
 	int off = (int)itemData;
 	char const * name = "Turbo freezer";
-	int present = freezer_rom_present;
 	if (off == OPTION_VBXE_OFF)
-	{
 		name = "VBXE";
-		present = *zpu_in2&2;
-	}
 	else if (off == OPTION_FIFO_OFF)
-	{
 		name = "SIO FIFO";
-		present = *zpu_in2&4;
-	}
-	printf("%s:%s", name, !present ? "None" : (*zpu_out6&off) ? "Off" : "On");
+	printf("%s:%s", name, !option_present(off) ? "None" : (*zpu_out6&off) ? "Off" : "On");
 }
 
 void menuOption(void * menuData, struct joystick_status * joy, int off)
 {
-	*zpu_out6 ^= off;
+	if (option_present(off))
+		*zpu_out6 ^= off;
 	after_set_reg_hook();
 }
 
