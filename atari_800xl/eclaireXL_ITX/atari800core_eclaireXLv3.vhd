@@ -16,6 +16,7 @@ USE ieee.math_real.ceil;
 USE ieee.math_real.realmax;
 
 LIBRARY work;
+USE work.sdram_pkg.all;
 
 ENTITY atari800core_eclaireXL IS 
 	GENERIC
@@ -30,7 +31,8 @@ ENTITY atari800core_eclaireXL IS
 		copper : integer := 0;
 		amy : integer := 0;
 		sio_fifo : integer := 0;
-		audio_routing : integer := 0
+		audio_routing : integer := 0;
+		new_sdram : integer := 1 -- 0:sdram_statemachine, 1:sdram_cache and sdram_multiport
 	);
 	PORT
 	(
@@ -312,6 +314,9 @@ end component;
 	signal SDRAM_WRITE_ENABLE : std_logic;
 	signal SDRAM_ADDR : STD_LOGIC_VECTOR(22 DOWNTO 0);
 	signal SDRAM_DO : STD_LOGIC_VECTOR(31 DOWNTO 0);
+	constant sdram_ports : natural := 1; -- of sdram_multiport
+	signal sdram_port_request : sdram_request_array(0 to sdram_ports-1);
+	signal sdram_port_response : sdram_response_array(0 to sdram_ports-1);
 	
 	signal ANTIC_REFRESH : std_logic;
 	
@@ -596,41 +601,101 @@ gpio(11 downto 9) <= AN;
 GPIO(12) <= state_reg_out(0);
 GPIO(13) <= state_reg_out(1);
 
-sdram_adaptor : entity work.sdram_statemachine
-GENERIC MAP(ADDRESS_WIDTH => 22,
-			AP_BIT => 10,
-			COLUMN_WIDTH => 8,
-			ROW_WIDTH => 12
-			)
-PORT MAP(CLK_SYSTEM => CLK,
-		 CLK_SDRAM => CLK_SDRAM,
-		 RESET_N =>  RESET_N,
-		 READ_EN => SDRAM_READ_ENABLE,
-		 WRITE_EN => SDRAM_WRITE_ENABLE,
-		 REQUEST => SDRAM_REQUEST,
-		 BYTE_ACCESS => PBI_WIDTH_8BIT_ACCESS,
-		 WORD_ACCESS => PBI_WIDTH_16BIT_ACCESS,
-		 LONGWORD_ACCESS => PBI_WIDTH_32BIT_ACCESS,
-		 REFRESH => ANTIC_REFRESH,
-		 ADDRESS_IN => SDRAM_ADDR,
-		 DATA_IN => PBI_WRITE_DATA(31 downto 0),
-		 SDRAM_DQ => DRAM_DQ,
-		 COMPLETE => SDRAM_REQUEST_COMPLETE,
-		 SDRAM_BA0 => DRAM_BA_0,
-		 SDRAM_BA1 => DRAM_BA_1,
-		 SDRAM_CKE => DRAM_CKE,
-		 SDRAM_CS_N => DRAM_CS_N,
-		 SDRAM_RAS_N => DRAM_RAS_N,
-		 SDRAM_CAS_N => DRAM_CAS_N,
-		 SDRAM_WE_N => DRAM_WE_N,
-		 SDRAM_ldqm => DRAM_LDQM,
-		 SDRAM_udqm => DRAM_UDQM,
-		 DATA_OUT => SDRAM_DO,
-		 SDRAM_ADDR => DRAM_ADDR(11 downto 0),
-		 reset_client_n => SDRAM_RESET_N
-		 );
+old_sdram_gen : if new_sdram=0 generate
+	sdram_adaptor : entity work.sdram_statemachine
+	GENERIC MAP(ADDRESS_WIDTH => 22,
+				AP_BIT => 10,
+				COLUMN_WIDTH => 8,
+				ROW_WIDTH => 12
+				)
+	PORT MAP(CLK_SYSTEM => CLK,
+			 CLK_SDRAM => CLK_SDRAM,
+			 RESET_N =>  RESET_N,
+			 READ_EN => SDRAM_READ_ENABLE,
+			 WRITE_EN => SDRAM_WRITE_ENABLE,
+			 REQUEST => SDRAM_REQUEST,
+			 BYTE_ACCESS => PBI_WIDTH_8BIT_ACCESS,
+			 WORD_ACCESS => PBI_WIDTH_16BIT_ACCESS,
+			 LONGWORD_ACCESS => PBI_WIDTH_32BIT_ACCESS,
+			 REFRESH => ANTIC_REFRESH,
+			 ADDRESS_IN => SDRAM_ADDR,
+			 DATA_IN => PBI_WRITE_DATA(31 downto 0),
+			 SDRAM_DQ => DRAM_DQ,
+			 COMPLETE => SDRAM_REQUEST_COMPLETE,
+			 SDRAM_BA0 => DRAM_BA_0,
+			 SDRAM_BA1 => DRAM_BA_1,
+			 SDRAM_CKE => DRAM_CKE,
+			 SDRAM_CS_N => DRAM_CS_N,
+			 SDRAM_RAS_N => DRAM_RAS_N,
+			 SDRAM_CAS_N => DRAM_CAS_N,
+			 SDRAM_WE_N => DRAM_WE_N,
+			 SDRAM_ldqm => DRAM_LDQM,
+			 SDRAM_udqm => DRAM_UDQM,
+			 DATA_OUT => SDRAM_DO,
+			 SDRAM_ADDR => DRAM_ADDR(11 downto 0),
+			 reset_client_n => SDRAM_RESET_N
+			 );
 
-DRAM_ADDR(12) <= '0';
+	DRAM_ADDR(12) <= '0';
+end generate;
+
+new_sdram_gen : if new_sdram=1 generate
+	-- All that goes through the address decoder: 6502, Antic, ZPU and PokeyMAX's samples
+	sdram_cache1 : entity work.sdram_cache
+	GENERIC MAP
+	(
+		size_bits => 13,              -- 8KB
+		base => "00"                  -- bank 0
+	)
+	PORT MAP
+	(
+		CLK => CLK,
+		RESET_N => RESET_N,
+		DATA_IN => PBI_WRITE_DATA(31 downto 0),
+		ADDRESS_IN => SDRAM_ADDR,
+		READ_EN => SDRAM_READ_ENABLE,
+		WRITE_EN => SDRAM_WRITE_ENABLE,
+		REQUEST => SDRAM_REQUEST,
+		BYTE_ACCESS => PBI_WIDTH_8BIT_ACCESS,
+		WORD_ACCESS => PBI_WIDTH_16BIT_ACCESS,
+		LONGWORD_ACCESS => PBI_WIDTH_32BIT_ACCESS,
+		COMPLETE => SDRAM_REQUEST_COMPLETE,
+		DATA_OUT => SDRAM_DO,
+		REQ => sdram_port_request(0),
+		RSP => sdram_port_response(0)
+	);
+
+	-- For another port: raise sdram_ports, and connect sdram_port_request(1) and sdram_port_response(1)
+	sdram_multiport1 : entity work.sdram_multiport
+	GENERIC MAP
+	(
+		ports => sdram_ports,
+		row_width => 13,
+		column_width => 9,
+		fast_command => 0             -- 1 is a clock faster on each miss, but needs sdram_multiport.sdc
+	)
+	PORT MAP
+	(
+		CLK_SYSTEM => CLK,
+		CLK_SDRAM => CLK_SDRAM,
+		RESET_N => RESET_N,
+		REQ => sdram_port_request,
+		RSP => sdram_port_response,
+		REFRESH => ANTIC_REFRESH,
+		READY => SDRAM_RESET_N,
+		SDRAM_ADDR => DRAM_ADDR,
+		SDRAM_DQ => DRAM_DQ,
+		SDRAM_BA0 => DRAM_BA_0,
+		SDRAM_BA1 => DRAM_BA_1,
+		SDRAM_CKE => DRAM_CKE,
+		SDRAM_CS_N => DRAM_CS_N,
+		SDRAM_RAS_N => DRAM_RAS_N,
+		SDRAM_CAS_N => DRAM_CAS_N,
+		SDRAM_WE_N => DRAM_WE_N,
+		SDRAM_ldqm => DRAM_LDQM,
+		SDRAM_udqm => DRAM_UDQM
+	);
+end generate;
 
 -- PIA mapping
 -- emulate pull-up on command line
