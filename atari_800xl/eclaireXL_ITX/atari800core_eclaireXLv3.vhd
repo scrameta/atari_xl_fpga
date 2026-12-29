@@ -16,6 +16,7 @@ USE ieee.math_real.ceil;
 USE ieee.math_real.realmax;
 
 LIBRARY work;
+USE work.sdram_pkg.all;
 
 ENTITY atari800core_eclaireXL IS 
 	GENERIC
@@ -30,7 +31,8 @@ ENTITY atari800core_eclaireXL IS
 		copper : integer := 0;
 		amy : integer := 0;
 		sio_fifo : integer := 0;
-		audio_routing : integer := 0
+		audio_routing : integer := 0;
+		new_sdram : integer := 1 -- 0:sdram_statemachine, 1:sdram_cache and sdram_multiport
 	);
 	PORT
 	(
@@ -312,6 +314,18 @@ end component;
 	signal SDRAM_WRITE_ENABLE : std_logic;
 	signal SDRAM_ADDR : STD_LOGIC_VECTOR(22 DOWNTO 0);
 	signal SDRAM_DO : STD_LOGIC_VECTOR(31 DOWNTO 0);
+	-- sdram_multiport's ports. Port 0 always goes first
+	constant sdram_port_atari : natural := 0;
+	constant sdram_port_sample : natural := 1;
+	constant sdram_ports : natural := 2;
+	signal sdram_port_request : sdram_request_array(0 to sdram_ports-1);
+	signal sdram_port_response : sdram_response_array(0 to sdram_ports-1);
+	signal SAMPLE_RAM_REQUEST : std_logic;
+	signal SAMPLE_RAM_READY : std_logic;
+	signal SAMPLE_RAM_WRITE_ENABLE : std_logic;
+	signal SAMPLE_RAM_ADDR : std_logic_vector(15 downto 0);
+	signal SAMPLE_RAM_WRITE_DATA : std_logic_vector(7 downto 0);
+	signal SAMPLE_RAM_READ_DATA : std_logic_vector(7 downto 0);
 	
 	signal ANTIC_REFRESH : std_logic;
 	
@@ -596,41 +610,126 @@ gpio(11 downto 9) <= AN;
 GPIO(12) <= state_reg_out(0);
 GPIO(13) <= state_reg_out(1);
 
-sdram_adaptor : entity work.sdram_statemachine
-GENERIC MAP(ADDRESS_WIDTH => 22,
-			AP_BIT => 10,
-			COLUMN_WIDTH => 8,
-			ROW_WIDTH => 12
-			)
-PORT MAP(CLK_SYSTEM => CLK,
-		 CLK_SDRAM => CLK_SDRAM,
-		 RESET_N =>  RESET_N,
-		 READ_EN => SDRAM_READ_ENABLE,
-		 WRITE_EN => SDRAM_WRITE_ENABLE,
-		 REQUEST => SDRAM_REQUEST,
-		 BYTE_ACCESS => PBI_WIDTH_8BIT_ACCESS,
-		 WORD_ACCESS => PBI_WIDTH_16BIT_ACCESS,
-		 LONGWORD_ACCESS => PBI_WIDTH_32BIT_ACCESS,
-		 REFRESH => ANTIC_REFRESH,
-		 ADDRESS_IN => SDRAM_ADDR,
-		 DATA_IN => PBI_WRITE_DATA(31 downto 0),
-		 SDRAM_DQ => DRAM_DQ,
-		 COMPLETE => SDRAM_REQUEST_COMPLETE,
-		 SDRAM_BA0 => DRAM_BA_0,
-		 SDRAM_BA1 => DRAM_BA_1,
-		 SDRAM_CKE => DRAM_CKE,
-		 SDRAM_CS_N => DRAM_CS_N,
-		 SDRAM_RAS_N => DRAM_RAS_N,
-		 SDRAM_CAS_N => DRAM_CAS_N,
-		 SDRAM_WE_N => DRAM_WE_N,
-		 SDRAM_ldqm => DRAM_LDQM,
-		 SDRAM_udqm => DRAM_UDQM,
-		 DATA_OUT => SDRAM_DO,
-		 SDRAM_ADDR => DRAM_ADDR(11 downto 0),
-		 reset_client_n => SDRAM_RESET_N
-		 );
+old_sdram_gen : if new_sdram=0 generate
+	-- PokeyMAX's samples come through the address decoder
+	SAMPLE_RAM_READY <= '0';
+	SAMPLE_RAM_READ_DATA <= (others=>'0');
 
-DRAM_ADDR(12) <= '0';
+	sdram_adaptor : entity work.sdram_statemachine
+	GENERIC MAP(ADDRESS_WIDTH => 22,
+				AP_BIT => 10,
+				COLUMN_WIDTH => 8,
+				ROW_WIDTH => 12
+				)
+	PORT MAP(CLK_SYSTEM => CLK,
+			 CLK_SDRAM => CLK_SDRAM,
+			 RESET_N =>  RESET_N,
+			 READ_EN => SDRAM_READ_ENABLE,
+			 WRITE_EN => SDRAM_WRITE_ENABLE,
+			 REQUEST => SDRAM_REQUEST,
+			 BYTE_ACCESS => PBI_WIDTH_8BIT_ACCESS,
+			 WORD_ACCESS => PBI_WIDTH_16BIT_ACCESS,
+			 LONGWORD_ACCESS => PBI_WIDTH_32BIT_ACCESS,
+			 REFRESH => ANTIC_REFRESH,
+			 ADDRESS_IN => SDRAM_ADDR,
+			 DATA_IN => PBI_WRITE_DATA(31 downto 0),
+			 SDRAM_DQ => DRAM_DQ,
+			 COMPLETE => SDRAM_REQUEST_COMPLETE,
+			 SDRAM_BA0 => DRAM_BA_0,
+			 SDRAM_BA1 => DRAM_BA_1,
+			 SDRAM_CKE => DRAM_CKE,
+			 SDRAM_CS_N => DRAM_CS_N,
+			 SDRAM_RAS_N => DRAM_RAS_N,
+			 SDRAM_CAS_N => DRAM_CAS_N,
+			 SDRAM_WE_N => DRAM_WE_N,
+			 SDRAM_ldqm => DRAM_LDQM,
+			 SDRAM_udqm => DRAM_UDQM,
+			 DATA_OUT => SDRAM_DO,
+			 SDRAM_ADDR => DRAM_ADDR(11 downto 0),
+			 reset_client_n => SDRAM_RESET_N
+			 );
+
+	DRAM_ADDR(12) <= '0';
+end generate;
+
+new_sdram_gen : if new_sdram=1 generate
+	-- All that goes through the address decoder: 6502, Antic and ZPU
+	sdram_cache1 : entity work.sdram_cache
+	GENERIC MAP
+	(
+		size_bits => 13,              -- 8KB
+		base => "00"                  -- bank 0
+	)
+	PORT MAP
+	(
+		CLK => CLK,
+		RESET_N => RESET_N,
+		DATA_IN => PBI_WRITE_DATA(31 downto 0),
+		ADDRESS_IN => SDRAM_ADDR,
+		READ_EN => SDRAM_READ_ENABLE,
+		WRITE_EN => SDRAM_WRITE_ENABLE,
+		REQUEST => SDRAM_REQUEST,
+		BYTE_ACCESS => PBI_WIDTH_8BIT_ACCESS,
+		WORD_ACCESS => PBI_WIDTH_16BIT_ACCESS,
+		LONGWORD_ACCESS => PBI_WIDTH_32BIT_ACCESS,
+		COMPLETE => SDRAM_REQUEST_COMPLETE,
+		DATA_OUT => SDRAM_DO,
+		REQ => sdram_port_request(sdram_port_atari),
+		RSP => sdram_port_response(sdram_port_atari)
+	);
+
+	-- PokeyMAX's samples: 64KB at the start of bank 1
+	sdram_sample1 : entity work.sdram_byte_port
+	GENERIC MAP
+	(
+		address_width => 16,
+		base => "01"&"000"&x"00000"
+	)
+	PORT MAP
+	(
+		CLK => CLK,
+		RESET_N => RESET_N,
+		REQUEST => SAMPLE_RAM_REQUEST,
+		WRITE_ENABLE => SAMPLE_RAM_WRITE_ENABLE,
+		ADDR => SAMPLE_RAM_ADDR,
+		WRITE_DATA => SAMPLE_RAM_WRITE_DATA,
+		READY => SAMPLE_RAM_READY,
+		READ_DATA => SAMPLE_RAM_READ_DATA,
+		REQ => sdram_port_request(sdram_port_sample),
+		RSP => sdram_port_response(sdram_port_sample)
+	);
+
+	-- For another port: raise sdram_ports, and connect its element of sdram_port_request and sdram_port_response
+	sdram_multiport1 : entity work.sdram_multiport
+	GENERIC MAP
+	(
+		ports => sdram_ports,
+		row_width => 13,
+		column_width => 9,
+		fast_command => 0             -- 1 is a clock faster on each miss, but needs sdram_multiport.sdc
+	)
+	PORT MAP
+	(
+		CLK_SYSTEM => CLK,
+		CLK_SDRAM => CLK_SDRAM,
+		RESET_N => RESET_N,
+		REQ => sdram_port_request,
+		RSP => sdram_port_response,
+		REFRESH => ANTIC_REFRESH,
+		READY => SDRAM_RESET_N,
+		SDRAM_ADDR => DRAM_ADDR,
+		SDRAM_DQ => DRAM_DQ,
+		SDRAM_BA0 => DRAM_BA_0,
+		SDRAM_BA1 => DRAM_BA_1,
+		SDRAM_CKE => DRAM_CKE,
+		SDRAM_CS_N => DRAM_CS_N,
+		SDRAM_RAS_N => DRAM_RAS_N,
+		SDRAM_CAS_N => DRAM_CAS_N,
+		SDRAM_WE_N => DRAM_WE_N,
+		SDRAM_ldqm => DRAM_LDQM,
+		SDRAM_udqm => DRAM_UDQM
+	);
+end generate;
 
 -- PIA mapping
 -- emulate pull-up on command line
@@ -1059,6 +1158,7 @@ atari800 : entity work.atari800core
 		psg => psg,
 		sample => sample,
 		copper => copper,
+		sample_ram_port => new_sdram,
 		sample_ram_fast_bits => 11*copper, -- 2K in block RAM for the copper
 		amy => amy,
 		sio_fifo => sio_fifo,
@@ -1153,6 +1253,12 @@ atari800 : entity work.atari800core
 		SDRAM_WRITE_ENABLE => SDRAM_WRITE_ENABLE,
 		SDRAM_ADDR => SDRAM_ADDR,
 		SDRAM_DO => SDRAM_DO,
+		SAMPLE_RAM_REQUEST => SAMPLE_RAM_REQUEST,
+		SAMPLE_RAM_ADDR => SAMPLE_RAM_ADDR,
+		SAMPLE_RAM_WRITE_ENABLE => SAMPLE_RAM_WRITE_ENABLE,
+		SAMPLE_RAM_WRITE_DATA => SAMPLE_RAM_WRITE_DATA,
+		SAMPLE_RAM_READY => SAMPLE_RAM_READY,
+		SAMPLE_RAM_READ_DATA => SAMPLE_RAM_READ_DATA,
 
 		ANTIC_REFRESH => ANTIC_REFRESH,
 		ANTIC_TURBO => ANTIC_TURBO,
