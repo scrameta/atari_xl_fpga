@@ -1075,7 +1075,22 @@ void menuStatus2(void * menuData, struct joystick_status * joy)
 }
 #endif
 
-#ifdef CORE_OPTIONS
+#ifdef CORE_OPTIONS_SMALL
+void menuPrintPokey(void * menuData, void * itemData)
+{
+	printf("POKEY:%s", (*zpu_out6&OPTION_POKEY_MONO) ? "Mono" : "Stereo");
+}
+
+void menuPrintFifo(void * menuData, void * itemData)
+{
+	printf("SIO FIFO:%s", (*zpu_out6&OPTION_FIFO_OFF) ? "Off" : "On");
+}
+
+void menuOption(void * menuData, struct joystick_status * joy, int off)
+{
+	*zpu_out6 ^= off;
+}
+#elif defined(CORE_OPTIONS)
 static char const * const sound_names[] =
 {
 	"PokeyMAX",
@@ -1160,7 +1175,10 @@ int settings_menu()
 		{&menuPrintSystem,0,&menuSystem,MENU_FLAG_MOVE|MENU_FLAG_FIRE},
 		{&menuPrintOS,0,&menuOS,MENU_FLAG_FIRE},
 		{&menuPrintKeyboard,0,&menuKeyboard,MENU_FLAG_FIRE},
-#ifdef CORE_OPTIONS
+#ifdef CORE_OPTIONS_SMALL
+		{&menuPrintPokey,(void *)OPTION_POKEY_MONO,&menuOption,MENU_FLAG_FIRE},
+		{&menuPrintFifo,(void *)OPTION_FIFO_OFF,&menuOption,MENU_FLAG_FIRE},
+#elif defined(CORE_OPTIONS)
 		{0,"Options",&options_menu,MENU_FLAG_FIRE},
 #endif
 		{0,0,0,0}, //blank line

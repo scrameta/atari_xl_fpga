@@ -12,6 +12,10 @@ use ieee.numeric_std.all;
 LIBRARY work;
 
 ENTITY atari800core_mist IS 
+	GENERIC
+	(
+		sio_fifo : integer := 1 -- SIO FIFO in the first POKEY, one memory block
+	);
 	PORT
 	(
 		CLOCK_27 :  IN  STD_LOGIC_VECTOR(1 downto 0);
@@ -343,6 +347,12 @@ component user_io
 	signal freezer_enable : std_logic;
 	signal freezer_activate: std_logic;
 
+	-- options of the OSD that the sound chips take at a reset
+	signal pokeymax_mode_reg : std_logic_vector(1 downto 0);
+	signal pokeymax_mode_next : std_logic_vector(1 downto 0);
+	signal sio_fifo_switch_reg : std_logic;
+	signal sio_fifo_switch_next : std_logic;
+
 	-- paddles
 	signal paddle_mode_next : std_logic;
 	signal paddle_mode_reg : std_logic;
@@ -393,6 +403,7 @@ component user_io
 		"P2OJ,Keyboard,ISO,ANSI;"&
 		"P2OKM,Drive speed,Standard,Fast-6,Fast-5,Fast-4,Fast-3,Fast-2,Fast-1,Fast-0;"&
 		"P2ON,Dual Pokey,No,Yes;"&
+		"P2OO,SIO FIFO,On,Off;"&
 		"T1,Reset;"&
 		"T2,Cold reset;"&
 		"T3,Cold reset with unload;";
@@ -534,7 +545,7 @@ BEGIN
 		dac_out => audio_l
 	);
 
-	AUDIO_R_PCM_IN <= AUDIO_R_PCM&"0000" when mist_status(23) = '1' else AUDIO_L_PCM&"0000";
+	AUDIO_R_PCM_IN <= AUDIO_R_PCM&"0000";
 	
 	dac_right : hq_dac
 	port map
@@ -590,7 +601,8 @@ BEGIN
 		internal_rom => 0,
 		internal_ram => 0,
 		video_bits => 8,
-		palette => 0
+		palette => 0,
+		sio_fifo => sio_fifo
 	)
 	PORT MAP
 	(
@@ -656,6 +668,8 @@ BEGIN
 		TURBO_VBLANK_ONLY => turbo_vblank_only,
 		emulated_cartridge_select => emulated_cartridge_select,
 		freezer_enable => freezer_enable,
+		POKEYMAX_MODE => pokeymax_mode_reg,
+		SIO_FIFO_SWITCH => sio_fifo_switch_reg,
 		freezer_activate => freezer_activate
 	);
 
@@ -1077,6 +1091,28 @@ BEGIN
 
 	pause_atari <= '1' when zpu_out1(0) = '1' or ioctl_state /= IOCTL_IDLE else '0';
 	freezer_enable <= zpu_out1(25);
+
+	-- the options in the OSD can change at any time, but are used from the next reset
+	process(clk,RESET_N)
+	begin
+		if (RESET_N = '0') then
+			pokeymax_mode_reg <= "10";
+			sio_fifo_switch_reg <= '1';
+		elsif rising_edge(clk) then
+			pokeymax_mode_reg <= pokeymax_mode_next;
+			sio_fifo_switch_reg <= sio_fifo_switch_next;
+		end if;
+	end process;
+
+	process(pokeymax_mode_reg, sio_fifo_switch_reg, reset_atari, mist_status)
+	begin
+		pokeymax_mode_next <= pokeymax_mode_reg;
+		sio_fifo_switch_next <= sio_fifo_switch_reg;
+		if (reset_atari = '1') then
+			pokeymax_mode_next <= not(mist_status(23))&'0'; -- one POKEY, or all there is: see atari800core
+			sio_fifo_switch_next <= not(mist_status(24));
+		end if;
+	end process;
 
 	zpu_rom1: entity work.zpu_rom
 	port map(

@@ -16,7 +16,8 @@ LIBRARY work;
 entity atari800core_chameleon is
 	GENERIC
 	(
-	       TV : integer  -- 1 = PAL, 0=NTSC - PLL only, no auto-pll adjust!
+	       TV : integer; -- 1 = PAL, 0=NTSC - PLL only, no auto-pll adjust!
+	       sio_fifo : integer := 1 -- SIO FIFO in the first POKEY, one memory block
 	);
 	port (
 -- Clocks
@@ -291,6 +292,10 @@ end component;
 	signal freezer_enable : std_logic;
 	signal freezer_activate: std_logic;
 
+	-- sound options
+	signal pokeymax_mode : std_logic_vector(1 downto 0);
+	signal sio_fifo_switch : std_logic;
+
 	-- microcontroller (for slot flash)
 	signal to_usb_rx : std_logic;
 
@@ -396,7 +401,8 @@ atarixl_simple_sdram1 : entity work.atari800core_simple_sdram
 		internal_rom => 0,
 		internal_ram => 0,
 		video_bits => 8,
-		palette => 0
+		palette => 0,
+		sio_fifo => sio_fifo
 	)
 	PORT MAP
 	(
@@ -462,6 +468,8 @@ atarixl_simple_sdram1 : entity work.atari800core_simple_sdram
 		TURBO_VBLANK_ONLY => turbo_vblank_only,
 		emulated_cartridge_select => emulated_cartridge_select,
 		freezer_enable => freezer_enable,
+		POKEYMAX_MODE => pokeymax_mode,
+		SIO_FIFO_SWITCH => sio_fifo_switch,
 		freezer_activate => freezer_activate,
 		atari800mode => atari800mode
 	);
@@ -827,6 +835,8 @@ zpu: entity work.zpucore
 	atari800mode <= zpu_out1(11);
 	emulated_cartridge_select <= zpu_out1(22 downto 17);
 	freezer_enable <= zpu_out1(25);
+	pokeymax_mode <= zpu_out6(9 downto 8); -- see atari800core
+	sio_fifo_switch <= not(zpu_out6(11));
 	key_type <= zpu_out1(26);
 
 	turbo_vblank_only <= zpu_out1(31);
