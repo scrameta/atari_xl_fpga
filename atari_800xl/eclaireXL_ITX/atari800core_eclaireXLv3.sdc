@@ -34,7 +34,8 @@ set_max_skew -to [get_ports {USB2DP USB2DM}] 1
 # SDRAM pins
 # At cas latency 3 (ns), the worst of the -6 and -7 grades that are likely here: AS4C16M16SA (-6: 5.0 access, 2.5 hold),
 # IS42S16160J (5.4, 2.5), W9825G6KH (5.0, 3.0), MT48LC16M16A2 (5.4, 3.0), and K4S561632E-75 (5.4, 3.0).
-# AS4C16M16S, without the A, holds its data for only 2.0 and isn't covered.
+# AS4C16M16S, without the final A, holds its data for only 2.0 and isn't covered. It is only on older boards with an A2,
+# which build.sh gives the old controller.
 set dram_setup 1.5
 set dram_hold 1.0
 set dram_access 5.4

@@ -12,6 +12,10 @@ USE IEEE.STD_LOGIC_UNSIGNED.ALL;
 use IEEE.STD_LOGIC_MISC.all;
 
 ENTITY scandoubler_hdmi IS
+GENERIC
+(
+	rgb : integer := 0 -- 0:colour_in is GTIA's colour, 1:colour_in_r, _g and _b are used, 7 bits of each
+);
 PORT 
 ( 
 	-- Atari clock_domain
@@ -29,6 +33,9 @@ PORT
 	csync_on : in std_logic;
 	colour_enable : in std_logic;  -- 720 pixels/line (at least...)
 	colour_in : in std_logic_vector(7 downto 0);
+	colour_in_r : in std_logic_vector(7 downto 0) := (others=>'0');
+	colour_in_g : in std_logic_vector(7 downto 0) := (others=>'0');
+	colour_in_b : in std_logic_vector(7 downto 0) := (others=>'0');
 	vsync_in : in std_logic;       -- high for new 
 	hsync_in : in std_logic;       -- high for new line
 	format : in std_logic_vector(1 downto 0);  -- "00"=VGA,"01"=DVI,"10"=HDMI
@@ -230,18 +237,68 @@ end process;
 
 cap_frame_start <= cap_vsync_shift_reg(2);
 
-hdmi_line_buffer_inst : hdmi_line_buffer
-port map 
-	(
-		data		=> colour_in and colour_mask,
-		wraddress	=> cap_vcount_reg&cap_hcount_reg,
-		wrclock		=> CLK_ATARI_IN,
-		wren		=> colour_enable, -- 1824 times/line
+colour_gen : if rgb=0 generate
+	hdmi_line_buffer_inst : hdmi_line_buffer
+	port map 
+		(
+			data		=> colour_in and colour_mask,
+			wraddress	=> cap_vcount_reg&cap_hcount_reg,
+			wrclock		=> CLK_ATARI_IN,
+			wren		=> colour_enable, -- 1824 times/line
 
-		rdaddress	=> vcnt(2 downto 1)&hcnt(9 downto 0)&'0',
-		rdclock		=> CLK_PIXEL_IN,
-		q		=> out_colour_raw
+			rdaddress	=> vcnt(2 downto 1)&hcnt(9 downto 0)&'0',
+			rdclock		=> CLK_PIXEL_IN,
+			q		=> out_colour_raw
+		);
+
+	out_colour(7 downto 4) <= out_colour_raw(7 downto 4);
+	out_colour(3 downto 0) <= out_colour_raw(3 downto 0) when (not(out_scanlines) or vcnt(0))='1' else '0'&out_colour_raw(3 downto 1);
+
+	-- colour palette
+	-- TODO- share!!
+	palette4 : entity work.gtia_palette
+		port map (PAL=>out_pal,ATARI_COLOUR=>out_colour, R_next=>red_next, G_next=>green_next, B_next=>blue_next);
+end generate;
+
+-- RGB: only every other of the 1824 samples in a line is shown, so only those are kept
+rgb_gen : if rgb=1 generate
+	signal rgb_in : std_logic_vector(20 downto 0);
+	signal rgb_out : std_logic_vector(20 downto 0);
+	signal rgb_write : std_logic;
+	signal rgb_write_address : std_logic_vector(11 downto 0);
+	signal rgb_read_address : std_logic_vector(11 downto 0);
+	signal dim : std_logic; -- the dark half of the scanlines
+
+	function shade(c : std_logic_vector(6 downto 0); dark : std_logic) return std_logic_vector is
+	begin
+		if (dark='1') then
+			return '0'&c;
+		end if;
+		return c&c(6);
+	end;
+begin
+	rgb_in <= (colour_in_r(7 downto 1)&colour_in_g(7 downto 1)&colour_in_b(7 downto 1)) when colour_mask(0)='1' else (others=>'0');
+	rgb_write <= colour_enable and not(cap_hcount_reg(0));
+	rgb_write_address <= cap_vcount_reg&cap_hcount_reg(10 downto 1);
+	rgb_read_address <= vcnt(2 downto 1)&hcnt(9 downto 0);
+
+	rgb_line_buffer : entity work.hdmi_line_buffer_rgb
+	port map
+	(
+		write_clk => CLK_ATARI_IN,
+		write_enable => rgb_write,
+		write_address => rgb_write_address,
+		write_data => rgb_in,
+		read_clk => CLK_PIXEL_IN,
+		read_address => rgb_read_address,
+		read_data => rgb_out
 	);
+
+	dim <= out_scanlines and not(vcnt(0));
+	red_next <= shade(rgb_out(20 downto 14),dim);
+	green_next <= shade(rgb_out(13 downto 7),dim);
+	blue_next <= shade(rgb_out(6 downto 0),dim);
+end generate;
 
 -- Audio should be signed, as it is from the core
 
@@ -268,14 +325,6 @@ cap_format0_synchronizer : entity work.synchronizer
 cap_format1_synchronizer : entity work.synchronizer
 	port map (clk=>clk_pixel_in, raw=>format(1), sync=>out_format(1));						
 
-out_colour(7 downto 4) <= out_colour_raw(7 downto 4);
-out_colour(3 downto 0) <= out_colour_raw(3 downto 0) when (not(out_scanlines) or vcnt(0))='1' else '0'&out_colour_raw(3 downto 1);
-
--- colour palette
--- TODO- share!!
-palette4 : entity work.gtia_palette
-	port map (PAL=>out_pal,ATARI_COLOUR=>out_colour, R_next=>red_next, G_next=>green_next, B_next=>blue_next);		
-	
 -- extract from fifo to line buffer (720 pixels)
 -- sync vsync between sides...
 
