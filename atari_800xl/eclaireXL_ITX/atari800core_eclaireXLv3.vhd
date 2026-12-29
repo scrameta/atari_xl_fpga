@@ -287,7 +287,6 @@ end component;
 	
 	-- ANTIC
 	signal ANTIC_LIGHTPEN : std_logic;
-	signal ANTIC_TURBO : std_logic;
 	
 	-- PBI
 	SIGNAL PBI_WRITE_DATA : std_logic_vector(31 downto 0);
@@ -445,6 +444,11 @@ end component;
 	signal PBI_ADDRESS : std_logic_vector(15 downto 0);
 
 	signal pbi_disable : std_logic;
+	signal pbi_regions : std_logic;
+	signal pbi_window : std_logic;
+	signal pbi_bus_8000 : std_logic;
+	signal pbi_bus_a000 : std_logic;
+	signal pbi_bus_d800 : std_logic;
 	signal pbi_external : std_logic;
 	signal pbi_takeover : std_logic;
 	signal pbi_release : std_logic;
@@ -913,11 +917,12 @@ PORTB_gen:
 	SIO_OUT <= ASIO_TXD when ASIO_TXD='0' else 'Z';
 
 	-- Cartridge/PBI
-	-- Off with VBXE too: the PBI would answer for its registers, and takes half of each cycle, which VBXE's memory needs
-	pbi_disable <= antic_turbo when speed_6502="000001" and vbxe_on='0' else '1';
+	-- 1x without VBXE: each access is a cycle on the bus, and a device can take any of them.
+	-- Faster or with VBXE: only the cartridge's and PBI's regions are on the bus, see pbi_area. The others don't wait for it.
+	pbi_disable <= '0';
+	pbi_regions <= '0' when speed_6502="000001" and vbxe_on='0' else '1';
 	--pbi_disable <= '1';
 	--pbi_disable <= '0' when speed_6502="101001" else '1';
-	--pbi_disable <= '0';
 
 bus_adaptor : ENTITY work.pbi6502
 PORT MAP
@@ -938,6 +943,11 @@ PORT MAP
 	TAKEOVER => pbi_takeover,
 	RELEASE => pbi_release,
 	DISABLE => pbi_disable,
+	REGIONS => pbi_regions,
+	WINDOW => pbi_window,
+	BUS_8000 => pbi_bus_8000,
+	BUS_A000 => pbi_bus_a000,
+	BUS_D800 => pbi_bus_d800,
 	COMPLETE => pbi_request_complete,
 	MPD_N => MPD_N,
 
@@ -1367,6 +1377,11 @@ atari800 : entity work.atari800core
 		PBI_TAKEOVER => pbi_takeover,
 		PBI_RELEASE => pbi_release,
 		PBI_DISABLE => pbi_disable,
+		PBI_REGIONS => pbi_regions,
+		PBI_WINDOW => pbi_window,
+		PBI_BUS_8000 => pbi_bus_8000,
+		PBI_BUS_A000 => pbi_bus_a000,
+		PBI_BUS_D800 => pbi_bus_d800,
 
 		CART_RD5 => CART_RD5,
 		PBI_MPD_N => MPD_N,
@@ -1401,7 +1416,6 @@ atari800 : entity work.atari800core
 		SAMPLE_RAM_READ_DATA => SAMPLE_RAM_READ_DATA,
 
 		ANTIC_REFRESH => ANTIC_REFRESH,
-		ANTIC_TURBO => ANTIC_TURBO,
 		ANTIC_RNMI_N => ANTIC_RNMI_N,
 
 		RAM_ADDR => RAM_ADDR,
