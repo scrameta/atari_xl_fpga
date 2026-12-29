@@ -1,5 +1,11 @@
 create_clock -period 50MHz [get_ports CLOCK_50]
 derive_pll_clocks
+
+# DRAM_CLK as it leaves the FPGA: counter 1 of the PLL, 180 degrees
+create_generated_clock -name dram_clk \
+  -source [get_pins {pll_acore_inst|pll_acore_inst|altera_pll_i|cyclonev_pll|counter[1].output_counter|divclk}] \
+  [get_ports {DRAM_CLK}]
+
 derive_clock_uncertainty
 
 set_clock_groups -asynchronous \
@@ -10,6 +16,7 @@ set_clock_groups -asynchronous \
     pll_acore_inst|pll_acore_inst|altera_pll_i|cyclonev_pll|counter[2].output_counter|divclk \
     pll_acore_inst|pll_acore_inst|altera_pll_i|cyclonev_pll|counter[3].output_counter|divclk \
     pll_acore_inst|pll_acore_inst|altera_pll_i|cyclonev_pll|fpll_0|fpll|vcoph[0]  \
+    dram_clk \
   } \
   -group { \
     pll_hdmi_inst|pll_hdmi_inst|altera_pll_i|general[0].gpll~FRACTIONAL_PLL|vcoph[0] \
@@ -24,37 +31,30 @@ set_clock_groups -asynchronous \
 set_max_skew -to [get_ports {USB1DP USB1DM}] 1
 set_max_skew -to [get_ports {USB2DP USB2DM}] 1
 
-#create_generated_clock -name sdram_clk -source pll_acore_inst|pll_acore_inst|altera_pll_i|cyclonev_pll|counter[1].output_counter|divclk
-#set_output_delay -clock sdram_clk -max 6.0 [get_ports DRAM_DQ[*]]
-#set_output_delay -clock sdram_clk -min -1.0 [get_ports DRAM_DQ[*]] 
-#
-#set_input_delay -clock sdram_clk -max 6.0 [get_ports DRAM_DQ[*]]
-#set_input_delay -clock sdram_clk -min 0.0 [get_ports DRAM_DQ[*]] 
-#
-#set_output_delay -clock sdram_clk -max 6.0 [get_ports DRAM_ADDR[*]]
-#set_output_delay -clock sdram_clk -min -1.0 [get_ports DRAM_ADDR[*]] 
-#
-#set_output_delay -clock sdram_clk -max 6.0 [get_ports DRAM_BA_0]
-#set_output_delay -clock sdram_clk -min -1.0 [get_ports DRAM_BA_0] 
-#
-#set_output_delay -clock sdram_clk -max 6.0 [get_ports DRAM_BA_1]
-#set_output_delay -clock sdram_clk -min -1.0 [get_ports DRAM_BA_1] 
-#
-#set_output_delay -clock sdram_clk -max 6.0 [get_ports DRAM_RAS_N]
-#set_output_delay -clock sdram_clk -min -1.0 [get_ports DRAM_RAS_N]
-#
-#set_output_delay -clock sdram_clk -max 6.0 [get_ports DRAM_CAS_N]
-#set_output_delay -clock sdram_clk -min -1.0 [get_ports DRAM_CAS_N]
-#
-#set_output_delay -clock sdram_clk -max 6.0 [get_ports DRAM_WE_N]
-#set_output_delay -clock sdram_clk -min -1.0 [get_ports DRAM_WE_N]
-#
-#set_output_delay -clock sdram_clk -max 6.0 [get_ports DRAM_LDQM]
-#set_output_delay -clock sdram_clk -min -1.0 [get_ports DRAM_LDQM]
-#
-#set_output_delay -clock sdram_clk -max 6.0 [get_ports DRAM_UDQM]
-#set_output_delay -clock sdram_clk -min -1.0 [get_ports DRAM_UDQM]
-#
-#set_output_delay -clock sdram_clk -max 6.0 [get_ports DRAM_CKE]
-#set_output_delay -clock sdram_clk -min -1.0 [get_ports DRAM_CKE]
-#
+# SDRAM pins
+# K4S561632E, cas latency 3, the slowest of the -60 and -75 grades (ns). Trace delays are not included.
+set dram_setup 1.5
+set dram_hold 1.0
+set dram_access 5.4
+set dram_output_hold 2.5
+
+# The firmware sets the PLL for the video mode (firmware_eclairexl/pll/pll.c). That changes the dividers, not the phase:
+# DRAM_CLK stays 2 periods of the VCO after CLK_SDRAM. So it is earlier than the 180 degrees (4.35ns) that Quartus sees:
+#   HDMI and VGA: 3.49ns (NTSC), 3.51ns (PAL). S-Video: 2.18ns (NTSC), 1.96ns (PAL).
+# How much is lost by that in the worst mode, S-Video PAL:
+set dram_early_setup 2.39
+set dram_early_hold 2.51
+# For HDMI and VGA only: 0.86 and 0.93. For the phase that the PLL is built with: 0 and 0.
+
+set dram_dq [get_ports {DRAM_DQ[*]}]
+set dram_outputs [get_ports {DRAM_DQ[*] DRAM_ADDR[*] DRAM_BA_0 DRAM_BA_1 DRAM_RAS_N DRAM_CAS_N DRAM_WE_N DRAM_CS_N DRAM_CKE DRAM_LDQM DRAM_UDQM}]
+
+# Commands and write data: taken by the SDRAM at the next edge of DRAM_CLK
+set_output_delay -clock dram_clk -max [expr {$dram_setup + $dram_early_setup}] $dram_outputs
+set_output_delay -clock dram_clk -min [expr {-$dram_hold}] $dram_outputs
+
+# Read data: taken at the second edge of CLK_SDRAM after the edge of DRAM_CLK that it comes from
+set_input_delay -clock dram_clk -max $dram_access $dram_dq
+set_input_delay -clock dram_clk -min [expr {$dram_output_hold - $dram_early_hold}] $dram_dq
+set_multicycle_path -setup -end -from [get_clocks dram_clk] \
+  -to [get_clocks {pll_acore_inst|pll_acore_inst|altera_pll_i|cyclonev_pll|counter[0].output_counter|divclk}] 2
