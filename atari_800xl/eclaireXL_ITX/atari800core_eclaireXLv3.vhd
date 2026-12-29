@@ -287,7 +287,6 @@ end component;
 	
 	-- ANTIC
 	signal ANTIC_LIGHTPEN : std_logic;
-	signal ANTIC_TURBO : std_logic;
 	
 	-- PBI
 	SIGNAL PBI_WRITE_DATA : std_logic_vector(31 downto 0);
@@ -920,11 +919,10 @@ PORTB_gen:
 	-- Cartridge/PBI
 	-- 1x without VBXE: each access is a cycle on the bus, and a device can take any of them.
 	-- Faster or with VBXE: only the cartridge's and PBI's regions are on the bus, see pbi_area. The others don't wait for it.
-	pbi_disable <= antic_turbo;
+	pbi_disable <= '0';
 	pbi_regions <= '0' when speed_6502="000001" and vbxe_on='0' else '1';
 	--pbi_disable <= '1';
 	--pbi_disable <= '0' when speed_6502="101001" else '1';
-	--pbi_disable <= '0';
 
 bus_adaptor : ENTITY work.pbi6502
 PORT MAP
@@ -1418,7 +1416,6 @@ atari800 : entity work.atari800core
 		SAMPLE_RAM_READ_DATA => SAMPLE_RAM_READ_DATA,
 
 		ANTIC_REFRESH => ANTIC_REFRESH,
-		ANTIC_TURBO => ANTIC_TURBO,
 		ANTIC_RNMI_N => ANTIC_RNMI_N,
 
 		RAM_ADDR => RAM_ADDR,
