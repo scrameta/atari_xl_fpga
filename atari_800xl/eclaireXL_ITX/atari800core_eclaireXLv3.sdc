@@ -39,12 +39,13 @@ set dram_access 5.4
 set dram_output_hold 2.5
 
 # The firmware sets the PLL for the video mode (firmware_eclairexl/pll/pll.c). That changes the dividers, not the phase:
-# DRAM_CLK stays 2 periods of the VCO after CLK_SDRAM. So it is earlier than the 180 degrees (4.35ns) that Quartus sees:
-#   HDMI and VGA: 3.49ns (NTSC), 3.51ns (PAL). S-Video: 2.18ns (NTSC), 1.96ns (PAL).
-# How much is lost by that in the worst mode, S-Video PAL:
-set dram_early_setup 2.39
-set dram_early_hold 2.51
-# For HDMI and VGA only: 0.86 and 0.93. For the phase that the PLL is built with: 0 and 0.
+# DRAM_CLK stays 2 periods of the VCO after CLK_SDRAM. With a divider of 5 that is 3.49 to 3.52ns, not the 4.35ns that
+# Quartus sees. All between the FPGA and the SDRAM moves by this, in the worst of these modes:
+set dram_early_setup 0.86
+set dram_early_hold 0.93
+set dram_early_access 0.92
+# Set these to 0 for the PLL as it is built, which is only used until the firmware has read its settings.
+# The dividers 8 and 9, that the firmware had for RGB, scandoubler, S-Video and composite, are 1.3 to 1.6ns worse.
 
 set dram_dq [get_ports {DRAM_DQ[*]}]
 set dram_outputs [get_ports {DRAM_DQ[*] DRAM_ADDR[*] DRAM_BA_0 DRAM_BA_1 DRAM_RAS_N DRAM_CAS_N DRAM_WE_N DRAM_CS_N DRAM_CKE DRAM_LDQM DRAM_UDQM}]
@@ -54,7 +55,7 @@ set_output_delay -clock dram_clk -max [expr {$dram_setup + $dram_early_setup}] $
 set_output_delay -clock dram_clk -min [expr {-$dram_hold}] $dram_outputs
 
 # Read data: taken at the second edge of CLK_SDRAM after the edge of DRAM_CLK that it comes from
-set_input_delay -clock dram_clk -max $dram_access $dram_dq
+set_input_delay -clock dram_clk -max [expr {$dram_access - $dram_early_access}] $dram_dq
 set_input_delay -clock dram_clk -min [expr {$dram_output_hold - $dram_early_hold}] $dram_dq
 set_multicycle_path -setup -end -from [get_clocks dram_clk] \
   -to [get_clocks {pll_acore_inst|pll_acore_inst|altera_pll_i|cyclonev_pll|counter[0].output_counter|divclk}] 2
