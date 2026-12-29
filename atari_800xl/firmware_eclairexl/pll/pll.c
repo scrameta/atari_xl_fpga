@@ -15,13 +15,16 @@ void setVideoPLL(uint32_t m,uint32_t c0,uint32_t c1,uint32_t c2,uint32_t c3,uint
 	*pll_go = 1;
 }
 
+// The reconfiguration changes the dividers, but not the phase of DRAM_CLK (c1). That stays 2 periods of the VCO after
+// c0, so its angle is 720/c0. With c0=5 that is 144 degrees, 3.5ns, which is right for the SDRAM's setup and hold.
 void set_pll(int pal, int hdmi)
 {
 	switch (pal<<1 | hdmi)
 	{
 	case 0:
 		//ntsc_svideo
-		setVideoPLL(0x909,0x404,0x40404,0x80808,0xc1010,0x2,0x7,0x53c7fe31);
+		//setVideoPLL(0x909,0x404,0x40404,0x80808,0xc1010,0x2,0x7,0x53c7fe31); // same frequency, DRAM_CLK at 90 degrees
+		setVideoPLL(0x20605,0x20302,0x60302,0x80505,0xc0a0a,0x3,0x8,0x745cfedf);
 		break;
 
 	case 1:
@@ -36,7 +39,8 @@ void set_pll(int pal, int hdmi)
 		//pal_svideo
 		//RAM fails!!M=29?? Too high FVCO? setVideoPLL(0x20f0e,0x20706,0x60706,0x80d0d,0xc1a1a,0x2,0x7,0x829a43e4);
 		//Works, but less accurate setVideoPLL(0x20504,0x202,0x40202,0x80404,0xc0808,0x2,0x7,0x147e3bf0);
-		setVideoPLL(0xa0a,0x20504,0x60504,0x80909,0xc1212,0x2,0x7,0x6e1c079e);
+		//setVideoPLL(0xa0a,0x20504,0x60504,0x80909,0xc1212,0x2,0x7,0x6e1c079e); // same frequency, DRAM_CLK at 80 degrees
+		setVideoPLL(0x20605,0x20302,0x60302,0x80505,0xc0a0a,0x3,0x8,0x599dcb58);
 		break;
 
 	case 3:
