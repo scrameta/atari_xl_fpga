@@ -102,6 +102,15 @@ BIT_REG(,0x07,0,video,zpu_out6)
 BIT_REG(,0x01,4,tv,zpu_out6)
 BIT_REG(,0x01,5,scanlines,zpu_out6)
 BIT_REG(,0x01,6,csync,zpu_out6)
+#ifdef CORE_OPTIONS
+// 0 is the default for all of these, as in settings that were saved before they were there
+BIT_REG(,0x03,8,pokey_mode,zpu_out6) // PokeyMAX, stereo POKEY, mono POKEY
+#define OPTION_VBXE_OFF (1<<10)
+#define OPTION_FIFO_OFF (1<<11)
+#define OPTION_FREEZER_OFF (1<<12)
+#define OPTIONS_WITH_REBOOT 0xf00
+// in zpu_in2: this core has PokeyMAX (1), VBXE (2), SIO FIFO (4)
+#endif
 
 #ifdef DEBUG_SUPPORT
 BIT_REG(,0xffff,0,debug_addr,zpu_out7)
@@ -181,6 +190,15 @@ void clear_main_ram(int clear_cart)
 		*atari_cartswitch = 0;
 }
 
+void enable_freezer()
+{
+#ifdef CORE_OPTIONS
+	set_freezer_enable(freezer_rom_present && !(*zpu_out6&OPTION_FREEZER_OFF));
+#else
+	set_freezer_enable(freezer_rom_present);
+#endif
+}
+
 void
 reboot(int cold)
 {
@@ -189,11 +207,20 @@ reboot(int cold)
 	{
 		set_freezer_enable(0);
 		clear_main_ram(cold==1);
-		set_freezer_enable(freezer_rom_present);
+		enable_freezer();
 	}
+#ifdef CORE_OPTIONS
+	// the reset button of a 400/800 is only an NMI, but the sound chips take their options at a real reset
+	int atari800mode = get_atari800mode();
+	if (cold)
+		set_atari800mode(0);
+#endif
 	set_reset_6502(1);
 	// Do nothing in here - this resets the memory controller!
 	set_reset_6502(0);
+#ifdef CORE_OPTIONS
+	set_atari800mode(atari800mode); // after the reset, or it ends with that NMI
+#endif
 	set_pause_6502(0);
 }
 
