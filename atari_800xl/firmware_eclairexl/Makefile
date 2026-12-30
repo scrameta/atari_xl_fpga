@@ -137,6 +137,7 @@ SOCKIT_OBJ = $(patsubst %.c,$(SOCKIT_BUILD_DIR)/%.o,$(SOCKIT_SRC))
 LINKMAP  = ./standalone_simple.ld
 LINKMAP_LARGE  = ./standalone_simple_large.ld
 LINKMAP_LARGER  = ./standalone_simple_larger.ld
+LINKMAP_36K  = ./standalone_simple_36k.ld
 
 LINUXSIM_EXE	= linuxsim
 LINUXSIM_SRC	= $(COMMON_SRC) $(A800_SRC_LIGHT) $(USB_SRC) linux/main.c linux/mmc.c \
@@ -253,7 +254,7 @@ $(ECLAIREXL_PRJ).elf: $(MINSTARTUP_OBJ) $(ECLAIREXL_OBJ)
 	$(LD) $(LFLAGS) -T $(LINKMAP_LARGER) -o $@ $+ $(LIBS)
 
 $(MCC_PRJ).elf: $(MINSTARTUP_OBJ) $(MCC_OBJ)
-	$(LD) $(LFLAGS) -T $(LINKMAP_LARGER) -o $@ $+ $(LIBS)
+	$(LD) $(LFLAGS) -T $(LINKMAP_36K) -o $@ $+ $(LIBS)
 #	$(LD) $(LFLAGS) -T $(LINKMAP_LARGE) -o $@ $+ $(LIBS)
 #	$(LD) $(LFLAGS) -T $(LINKMAP) -o $@ $+ $(LIBS)
 
@@ -261,7 +262,7 @@ $(MCC_5200_PRJ).elf: $(MINSTARTUP_OBJ) $(MCC_5200_OBJ)
 	$(LD) $(LFLAGS_5200) -T $(LINKMAP_LARGE) -o $@ $+ $(LIBS)
 
 $(MCCTV_PRJ).elf: $(MINSTARTUP_OBJ) $(MCCTV_OBJ)
-	$(LD) $(LFLAGS) -T $(LINKMAP_LARGER) -o $@ $+ $(LIBS)
+	$(LD) $(LFLAGS) -T $(LINKMAP_36K) -o $@ $+ $(LIBS)
 
 $(MCCTV_5200_PRJ).elf: $(MINSTARTUP_OBJ) $(MCCTV_5200_OBJ)
 	$(LD) $(LFLAGS_5200) -T $(LINKMAP_LARGE) -o $@ $+ $(LIBS)
@@ -291,7 +292,7 @@ $(PAPILIODUO_BUILD_DIR)/%.o: %.c Makefile
 
 $(CHAMELEON_BUILD_DIR)/%.o: %.c Makefile
 	mkdir -p `dirname $@`
-	$(CC) -I$(CHAMELEON_DIR) $(CFLAGS) -DMAX_VIDEO_MODE=1 -o $@ -c $<
+	$(CC) -I$(CHAMELEON_DIR) $(CFLAGS) -DMAX_VIDEO_MODE=1 -DCORE_OPTIONS -DCORE_OPTIONS_SMALL -o $@ -c $<
 
 $(DE1_BUILD_DIR)/%.o: %.c Makefile
 	mkdir -p `dirname $@`
@@ -303,11 +304,11 @@ $(DE1_5200_BUILD_DIR)/%.o: %.c Makefile
 
 $(ECLAIREXL_BUILD_DIR)/%.o: %.c Makefile
 	mkdir -p `dirname $@`
-	$(CC) -I$(ECLAIREXL_DIR) $(CFLAGS_USB2) -DDEBUG_SUPPORT -DPLL_SUPPORT -DRPD_SUPPORT -DMAX_VIDEO_MODE=6 -o $@ -c $<
+	$(CC) -I$(ECLAIREXL_DIR) $(CFLAGS_USB2) -DCORE_OPTIONS -DDEBUG_SUPPORT -DPLL_SUPPORT -DRPD_SUPPORT -DMAX_VIDEO_MODE=6 -o $@ -c $<
 
 $(MCC_BUILD_DIR)/%.o: %.c Makefile
 	mkdir -p `dirname $@`
-	$(CC) -I$(MCC_DIR) $(CFLAGS_USB) -DNO_VID2I2C -DMAX_VIDEO_MODE=1 -o $@ -c $<
+	$(CC) -I$(MCC_DIR) $(CFLAGS_USB) -DNO_VID2I2C -DMAX_VIDEO_MODE=1 -DCORE_OPTIONS -DCORE_OPTIONS_SMALL -o $@ -c $<
 
 $(MCC_5200_BUILD_DIR)/%.o: %.c Makefile
 	mkdir -p `dirname $@`
@@ -315,7 +316,7 @@ $(MCC_5200_BUILD_DIR)/%.o: %.c Makefile
 
 $(MCCTV_BUILD_DIR)/%.o: %.c Makefile
 	mkdir -p `dirname $@`
-	$(CC) -I$(MCCTV_DIR) $(CFLAGS_USB2) -DNO_VID2I2C -DNO_VIDEO_MODE -DVIDEO_TV_ONLY -o $@ -c $<
+	$(CC) -I$(MCCTV_DIR) $(CFLAGS_USB2) -DNO_VID2I2C -DNO_VIDEO_MODE -DVIDEO_TV_ONLY -DCORE_OPTIONS -DCORE_OPTIONS_SMALL -o $@ -c $<
 
 $(MCCTV_5200_BUILD_DIR)/%.o: %.c Makefile
 	mkdir -p `dirname $@`

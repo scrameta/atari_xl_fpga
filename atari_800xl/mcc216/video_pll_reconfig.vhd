@@ -52,6 +52,7 @@
  ENTITY  video_pll_reconfig_pllrcfg_ps41 IS 
 	 PORT 
 	 ( 
+		 pal	:	IN  STD_LOGIC;
 		 busy	:	OUT  STD_LOGIC;
 		 clock	:	IN  STD_LOGIC;
 		 counter_param	:	IN  STD_LOGIC_VECTOR (2 DOWNTO 0) := (OTHERS => '0');
@@ -821,86 +822,6 @@
 	 SIGNAL  wire_w_shift_reg_width_select_range275w	:	STD_LOGIC_VECTOR (0 DOWNTO 0);
 	 SIGNAL  wire_w_shift_reg_width_select_range278w	:	STD_LOGIC_VECTOR (0 DOWNTO 0);
 	 SIGNAL  wire_w_shift_reg_width_select_range281w	:	STD_LOGIC_VECTOR (0 DOWNTO 0);
-	 COMPONENT  altsyncram
-	 GENERIC 
-	 (
-		ADDRESS_ACLR_A	:	STRING := "UNUSED";
-		ADDRESS_ACLR_B	:	STRING := "NONE";
-		ADDRESS_REG_B	:	STRING := "CLOCK1";
-		BYTE_SIZE	:	NATURAL := 8;
-		BYTEENA_ACLR_A	:	STRING := "UNUSED";
-		BYTEENA_ACLR_B	:	STRING := "NONE";
-		BYTEENA_REG_B	:	STRING := "CLOCK1";
-		CLOCK_ENABLE_CORE_A	:	STRING := "USE_INPUT_CLKEN";
-		CLOCK_ENABLE_CORE_B	:	STRING := "USE_INPUT_CLKEN";
-		CLOCK_ENABLE_INPUT_A	:	STRING := "NORMAL";
-		CLOCK_ENABLE_INPUT_B	:	STRING := "NORMAL";
-		CLOCK_ENABLE_OUTPUT_A	:	STRING := "NORMAL";
-		CLOCK_ENABLE_OUTPUT_B	:	STRING := "NORMAL";
-		ECC_PIPELINE_STAGE_ENABLED	:	STRING := "FALSE";
-		ENABLE_ECC	:	STRING := "FALSE";
-		IMPLEMENT_IN_LES	:	STRING := "OFF";
-		INDATA_ACLR_A	:	STRING := "UNUSED";
-		INDATA_ACLR_B	:	STRING := "NONE";
-		INDATA_REG_B	:	STRING := "CLOCK1";
-		INIT_FILE	:	STRING := "UNUSED";
-		INIT_FILE_LAYOUT	:	STRING := "PORT_A";
-		MAXIMUM_DEPTH	:	NATURAL := 0;
-		NUMWORDS_A	:	NATURAL := 0;
-		NUMWORDS_B	:	NATURAL := 0;
-		OPERATION_MODE	:	STRING := "BIDIR_DUAL_PORT";
-		OUTDATA_ACLR_A	:	STRING := "NONE";
-		OUTDATA_ACLR_B	:	STRING := "NONE";
-		OUTDATA_REG_A	:	STRING := "UNREGISTERED";
-		OUTDATA_REG_B	:	STRING := "UNREGISTERED";
-		POWER_UP_UNINITIALIZED	:	STRING := "FALSE";
-		RAM_BLOCK_TYPE	:	STRING := "AUTO";
-		RDCONTROL_ACLR_B	:	STRING := "NONE";
-		RDCONTROL_REG_B	:	STRING := "CLOCK1";
-		READ_DURING_WRITE_MODE_MIXED_PORTS	:	STRING := "DONT_CARE";
-		read_during_write_mode_port_a	:	STRING := "NEW_DATA_NO_NBE_READ";
-		read_during_write_mode_port_b	:	STRING := "NEW_DATA_NO_NBE_READ";
-		WIDTH_A	:	NATURAL;
-		WIDTH_B	:	NATURAL := 1;
-		WIDTH_BYTEENA_A	:	NATURAL := 1;
-		WIDTH_BYTEENA_B	:	NATURAL := 1;
-		WIDTH_ECCSTATUS	:	NATURAL := 3;
-		WIDTHAD_A	:	NATURAL;
-		WIDTHAD_B	:	NATURAL := 1;
-		WRCONTROL_ACLR_A	:	STRING := "UNUSED";
-		WRCONTROL_ACLR_B	:	STRING := "NONE";
-		WRCONTROL_WRADDRESS_REG_B	:	STRING := "CLOCK1";
-		INTENDED_DEVICE_FAMILY	:	STRING := "Cyclone IV E";
-		lpm_hint	:	STRING := "UNUSED";
-		lpm_type	:	STRING := "altsyncram"
-	 );
-	 PORT
-	 ( 
-		aclr0	:	IN STD_LOGIC := '0';
-		aclr1	:	IN STD_LOGIC := '0';
-		address_a	:	IN STD_LOGIC_VECTOR(WIDTHAD_A-1 DOWNTO 0);
-		address_b	:	IN STD_LOGIC_VECTOR(WIDTHAD_B-1 DOWNTO 0) := (OTHERS => '1');
-		addressstall_a	:	IN STD_LOGIC := '0';
-		addressstall_b	:	IN STD_LOGIC := '0';
-		byteena_a	:	IN STD_LOGIC_VECTOR(WIDTH_BYTEENA_A-1 DOWNTO 0) := (OTHERS => '1');
-		byteena_b	:	IN STD_LOGIC_VECTOR(WIDTH_BYTEENA_B-1 DOWNTO 0) := (OTHERS => '1');
-		clock0	:	IN STD_LOGIC := '1';
-		clock1	:	IN STD_LOGIC := '1';
-		clocken0	:	IN STD_LOGIC := '1';
-		clocken1	:	IN STD_LOGIC := '1';
-		clocken2	:	IN STD_LOGIC := '1';
-		clocken3	:	IN STD_LOGIC := '1';
-		data_a	:	IN STD_LOGIC_VECTOR(WIDTH_A-1 DOWNTO 0) := (OTHERS => '1');
-		data_b	:	IN STD_LOGIC_VECTOR(WIDTH_B-1 DOWNTO 0) := (OTHERS => '1');
-		eccstatus	:	OUT STD_LOGIC_VECTOR(WIDTH_ECCSTATUS-1 DOWNTO 0);
-		q_a	:	OUT STD_LOGIC_VECTOR(WIDTH_A-1 DOWNTO 0);
-		q_b	:	OUT STD_LOGIC_VECTOR(WIDTH_B-1 DOWNTO 0);
-		rden_a	:	IN STD_LOGIC := '1';
-		rden_b	:	IN STD_LOGIC := '1';
-		wren_a	:	IN STD_LOGIC := '0';
-		wren_b	:	IN STD_LOGIC := '0'
-	 ); 
-	 END COMPONENT;
 	 COMPONENT  cycloneive_lcell_comb
 	 GENERIC 
 	 (
@@ -1268,22 +1189,14 @@
 	wire_w_shift_reg_width_select_range278w(0) <= shift_reg_width_select(6);
 	wire_w_shift_reg_width_select_range281w(0) <= shift_reg_width_select(7);
 	wire_altsyncram4_data_a(0) <= ( scan_cache_in);
-	altsyncram4 :  altsyncram
-	  GENERIC MAP (
-		INIT_FILE => "./ntsc.mif",
-		NUMWORDS_A => 144,
-		OPERATION_MODE => "SINGLE_PORT",
-		WIDTH_A => 1,
-		WIDTH_BYTEENA_A => 1,
-		WIDTHAD_A => 8,
-		INTENDED_DEVICE_FAMILY => "Cyclone IV E"
-	  )
+	-- not generated: the scan chains of both standards, in the place of the altsyncram with ntsc.mif.
+	-- This only reads them, as write_param isn't used
+	pll_scan_rom1 : entity work.pll_scan_rom
 	  PORT MAP ( 
-		address_a => scan_cache_address,
-		clock0 => clock,
-		data_a => wire_altsyncram4_data_a,
-		q_a => wire_altsyncram4_q_a,
-		wren_a => scan_cache_write_enable
+		CLK => clock,
+		PAL => pal,
+		ADDRESS => scan_cache_address,
+		Q => wire_altsyncram4_q_a(0)
 	  );
 	le_comb10 :  cycloneive_lcell_comb
 	  GENERIC MAP (
@@ -2090,6 +2003,7 @@ USE ieee.std_logic_1164.all;
 ENTITY video_pll_reconfig IS
 	PORT
 	(
+		pal		: IN STD_LOGIC ;
 		clock		: IN STD_LOGIC ;
 		counter_param		: IN STD_LOGIC_VECTOR (2 DOWNTO 0);
 		counter_type		: IN STD_LOGIC_VECTOR (3 DOWNTO 0);
@@ -2114,12 +2028,6 @@ END video_pll_reconfig;
 
 ARCHITECTURE RTL OF video_pll_reconfig IS
 
-	ATTRIBUTE synthesis_clearbox: natural;
-	ATTRIBUTE synthesis_clearbox OF RTL: ARCHITECTURE IS 2;
-	ATTRIBUTE clearbox_macroname: string;
-	ATTRIBUTE clearbox_macroname OF RTL: ARCHITECTURE IS "altpll_reconfig";
-	ATTRIBUTE clearbox_defparam: string;
-	ATTRIBUTE clearbox_defparam OF RTL: ARCHITECTURE IS "init_from_rom=NO;intended_device_family=Cyclone IV E;scan_init_file=./ntsc.mif;";
 	SIGNAL sub_wire0	: STD_LOGIC ;
 	SIGNAL sub_wire1	: STD_LOGIC_VECTOR (8 DOWNTO 0);
 	SIGNAL sub_wire2	: STD_LOGIC ;
@@ -2132,6 +2040,7 @@ ARCHITECTURE RTL OF video_pll_reconfig IS
 
 	COMPONENT video_pll_reconfig_pllrcfg_ps41
 	PORT (
+			pal	: IN STD_LOGIC ;
 			counter_param	: IN STD_LOGIC_VECTOR (2 DOWNTO 0);
 			data_in	: IN STD_LOGIC_VECTOR (8 DOWNTO 0);
 			pll_configupdate	: OUT STD_LOGIC ;
@@ -2164,6 +2073,7 @@ BEGIN
 
 	video_pll_reconfig_pllrcfg_ps41_component : video_pll_reconfig_pllrcfg_ps41
 	PORT MAP (
+		pal => pal,
 		counter_param => counter_param,
 		data_in => data_in,
 		counter_type => counter_type,
