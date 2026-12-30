@@ -115,7 +115,7 @@ BIT_REG(,0x03,8,pokey_mode,zpu_out6) // PokeyMAX, stereo POKEY, mono POKEY
 #define OPTION_FIFO_OFF (1<<11)
 #define OPTION_FREEZER_OFF (1<<12)
 #define OPTIONS_WITH_REBOOT 0xf00
-// in zpu_in2: this core has PokeyMAX (1), VBXE (2), SIO FIFO (4)
+// in zpu_in2: this core has PokeyMAX (1), VBXE (2), SIO FIFO (4), zpu_pokeymax_settings (8)
 #endif
 
 #ifdef DEBUG_SUPPORT
@@ -504,14 +504,26 @@ char const * get_tv_standard(int tv)
 	return tvtxt[tv];
 }
 
+// what is saved: zpu_out1, zpu_out6 and, if this can be there, a marker and PokeyMAX's settings.
+// Without the marker they are from before that
+#ifdef POKEYMAX_SETTINGS
+#define SETTINGS_WORDS 5
+#define SETTINGS_MARKER 0x504d4158
+#else
+#define SETTINGS_WORDS 2
+#endif
+
 void load_settings(int profile)
 {
 	struct SimpleDirEntry * entries = dir_entries(ROM_DIR);
-	unsigned int settings[2],origSettings[2];
+	unsigned int settings[SETTINGS_WORDS],origSettings[2];
 	settings[0] = *zpu_out1;
 	settings[1] = *zpu_out6;
 	origSettings[0] = settings[0];
 	origSettings[1] = settings[1];
+#ifdef POKEYMAX_SETTINGS
+	settings[2] = 0;
+#endif
 #ifndef NO_FLASH
 	if (profile==4)
 	{
@@ -519,7 +531,7 @@ void load_settings(int profile)
 		if (sd_present && SimpleFile_OK == file_open_name_in_dir(entries, "settings", files[6]))
 		{
 			int read = 0;
-			file_read(files[6], &settings[0], 8, &read);
+			file_read(files[6], &settings[0], sizeof(settings), &read);
 		}
 		else
 		{
@@ -529,7 +541,7 @@ void load_settings(int profile)
 	}
 	else
 	{
-		readFlash(romstart + (profile<<13),8,&settings[0]);
+		readFlash(romstart + (profile<<13),sizeof(settings),&settings[0]);
 	}
 #endif
 		
@@ -539,6 +551,16 @@ void load_settings(int profile)
 		
 	*zpu_out1 = settings[0];
 	*zpu_out6 = settings[1];
+#ifdef POKEYMAX_SETTINGS
+	if (settings[2] != SETTINGS_MARKER)
+		settings[3] = settings[4] = 0;
+	// a short file on the SD card leaves those from the flash
+	if (settings[2] == SETTINGS_MARKER || profile != 4)
+	{
+		zpu_pokeymax_settings[0] = settings[3];
+		zpu_pokeymax_settings[1] = settings[4];
+	}
+#endif
 		
 #ifdef PLL_SUPPORT
 	set_pll(get_tv()==TV_PAL, get_video()>=VIDEO_HDMI && get_video()<VIDEO_COMPOSITE);
@@ -548,9 +570,14 @@ void load_settings(int profile)
 void save_settings(int profile)
 {
 	struct SimpleDirEntry * entries = dir_entries(ROM_DIR);
-	unsigned int settings[2];
+	unsigned int settings[SETTINGS_WORDS];
 	settings[0] = *zpu_out1;
 	settings[1] = *zpu_out6;
+#ifdef POKEYMAX_SETTINGS
+	settings[2] = SETTINGS_MARKER;
+	settings[3] = zpu_pokeymax_settings[0];
+	settings[4] = zpu_pokeymax_settings[1];
+#endif
 
 #ifndef NO_FLASH
 	if (profile==4)
@@ -560,7 +587,25 @@ void save_settings(int profile)
 		{
 			file_seek(files[6],0);
 			int written = 0;
-			file_write(files[6],&settings[0],8,&written);
+			int size = sizeof(settings);
+#ifdef POKEYMAX_SETTINGS
+			// the file can't be made longer here
+			if (file_size(files[6])<size)
+			{
+				size = 8;
+				if (settings[3]|settings[4])
+				{
+					clearscreen();
+					debug_pos = 0;
+					debug_adjust = 0;
+					printf("PokeyMAX setup not saved:");
+					debug_pos = 40;
+					printf("settings file is under 20 bytes");
+					wait_us(3000000);
+				}
+			}
+#endif
+			file_write(files[6],&settings[0],size,&written);
 			file_write_flush();
 		}
 #ifndef NO_FLASH
@@ -587,7 +632,7 @@ void save_settings(int profile)
 		eraseFlash(romstart,size*1024); // Clear at last 256kB
 		printf("Write    ");
 
-		memcp8(&settings[0],SCRATCH_MEM+(profile<<13),0,8);
+		memcp8(&settings[0],SCRATCH_MEM+(profile<<13),0,sizeof(settings));
 		memcp8(os_addr(),SCRATCH_MEM+0x10000+(profile<<14),0,16384);
 		memcp8(basic_addr(),SCRATCH_MEM+0x8000+(profile<<13),0,8192);
 
