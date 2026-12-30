@@ -542,3 +542,6 @@ set_global_assignment -name CYCLONEII_RESERVE_NCEO_AFTER_CONFIGURATION "USE AS R
 
 set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
 
+
+# PokeyMAX takes half of this FPGA, and its parts have clocks to spare
+set_instance_assignment -name CYCLONEII_OPTIMIZATION_TECHNIQUE AREA -to "atari800core_simple_sdram:atarixl_simple_sdram1|atari800core:atari800xl|pokeymax_atari:pokeymax1"

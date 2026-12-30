@@ -17,7 +17,18 @@ entity atari800core_chameleon is
 GENERIC
 (
 	TV : integer; -- 1 = PAL, 0=NTSC
-	sio_fifo : integer := 1 -- SIO FIFO in the first POKEY, one memory block
+	sio_fifo : integer := 1; -- SIO FIFO in the first POKEY, one memory block
+
+		-- PokeyMAX, see atari800core. Two POKEYs, two SIDs, two PSGs and covox. All of it is too much for these FPGAs
+		quad : integer := 0;
+		sid : integer := 1;
+		psg : integer := 1;
+		sample : integer := 0;
+		copper : integer := 0;
+		amy : integer := 0;
+		audio_routing : integer := 0;
+
+		new_sdram : integer := 1 -- 0:sdram_statemachine, 1:sdram_cache and sdram_multiport, see sdram_atari
 );
 port
 (
@@ -118,8 +129,15 @@ end component;
   signal SDRAM_WIDTH_32bit_ACCESS : std_logic;
 
   signal SDRAM_REFRESH : std_logic;
-  
   signal SDRAM_RESET_N : std_logic;
+
+  -- PokeyMAX's sample RAM
+  signal SAMPLE_RAM_REQUEST : std_logic;
+  signal SAMPLE_RAM_ADDR : std_logic_vector(15 downto 0);
+  signal SAMPLE_RAM_WRITE_ENABLE : std_logic;
+  signal SAMPLE_RAM_WRITE_DATA : std_logic_vector(7 downto 0);
+  signal SAMPLE_RAM_READY : std_logic;
+  signal SAMPLE_RAM_READ_DATA : std_logic_vector(7 downto 0);
 
 
 -- MUX
@@ -397,7 +415,16 @@ atarixl_simple_sdram1 : entity work.atari800core_simple_sdram
 		internal_ram => 0,
 		video_bits => 8,
 		palette => 0,
-		sio_fifo => sio_fifo
+		sio_fifo => sio_fifo,
+		quad => quad,
+		sid => sid,
+		psg => psg,
+		sample => sample,
+		copper => copper,
+		amy => amy,
+		audio_routing => audio_routing,
+		sample_ram_port => new_sdram*sample,
+		pokeymax_version => "CHAMEL 1"
 	)
 	PORT MAP
 	(
@@ -445,6 +472,13 @@ atarixl_simple_sdram1 : entity work.atari800core_simple_sdram
 		SDRAM_16BIT_WRITE_ENABLE => SDRAM_WIDTH_16bit_ACCESS,
 		SDRAM_8BIT_WRITE_ENABLE => SDRAM_WIDTH_8bit_ACCESS,
 		SDRAM_REFRESH => SDRAM_REFRESH,
+
+		SAMPLE_RAM_REQUEST => SAMPLE_RAM_REQUEST,
+		SAMPLE_RAM_ADDR => SAMPLE_RAM_ADDR,
+		SAMPLE_RAM_WRITE_ENABLE => SAMPLE_RAM_WRITE_ENABLE,
+		SAMPLE_RAM_WRITE_DATA => SAMPLE_RAM_WRITE_DATA,
+		SAMPLE_RAM_READY => SAMPLE_RAM_READY,
+		SAMPLE_RAM_READ_DATA => SAMPLE_RAM_READ_DATA,
 
 		DMA_FETCH => dma_fetch,
 		DMA_READ_ENABLE => dma_read_enable,
@@ -835,13 +869,14 @@ myIr : entity work.chameleon_cdtv_remote
 -- -----------------------------------------------------------------------
 -- SDRAM
 -- -----------------------------------------------------------------------
-sdram_adaptor : entity work.sdram_statemachine
-GENERIC MAP(ADDRESS_WIDTH => 22,
-			AP_BIT => 10,
-			COLUMN_WIDTH => 8,
-			ROW_WIDTH => 12
-			)
-PORT MAP(CLK_SYSTEM => CLK,
+sdram_adaptor : entity work.sdram_atari
+	GENERIC MAP
+	(
+		multiport => new_sdram,
+		sample_port => sample,
+		cache_bits => 12 -- 4KB: 5 memory blocks
+	)
+	PORT MAP(CLK_SYSTEM => CLK,
 		 CLK_SDRAM => CLK_SDRAM,
 		 RESET_N =>  RESET_N,
 		 READ_EN => SDRAM_READ_ENABLE,
@@ -854,6 +889,12 @@ PORT MAP(CLK_SYSTEM => CLK,
 		 ADDRESS_IN => SDRAM_ADDR,
 		 DATA_IN => SDRAM_DI,
 		 SDRAM_DQ => sd_data,
+		 SAMPLE_RAM_REQUEST => SAMPLE_RAM_REQUEST,
+		 SAMPLE_RAM_WRITE_ENABLE => SAMPLE_RAM_WRITE_ENABLE,
+		 SAMPLE_RAM_ADDR => SAMPLE_RAM_ADDR,
+		 SAMPLE_RAM_WRITE_DATA => SAMPLE_RAM_WRITE_DATA,
+		 SAMPLE_RAM_READY => SAMPLE_RAM_READY,
+		 SAMPLE_RAM_READ_DATA => SAMPLE_RAM_READ_DATA,
 		 COMPLETE => SDRAM_REQUEST_COMPLETE,
 		 SDRAM_BA0 => sd_ba_0,
 		 SDRAM_BA1 => sd_ba_1,
@@ -865,11 +906,10 @@ PORT MAP(CLK_SYSTEM => CLK,
 		 SDRAM_ldqm => sd_ldqm,
 		 SDRAM_udqm => sd_udqm,
 		 DATA_OUT => SDRAM_DO,
-		 SDRAM_ADDR => sd_addr(11 downto 0),
+		 SDRAM_ADDR => sd_addr,
 		 reset_client_n => SDRAM_RESET_N
 		 );
 		 
-sd_addr(12) <= '0';
 
 -- PS2 to pokey
 keyboard_map1 : entity work.ps2_to_atari800

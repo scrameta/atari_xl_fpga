@@ -12,6 +12,9 @@ my $NTSC = 0;
 #Added like this to the generated qsf
 #set_parameter -name TV 1
 
+#PokeyMAX: quad, sid, psg, sample, copper, amy, sio_fifo and audio_routing are generics of the top level, 1:on 0:off.
+#The top level has two POKEYs, sid, psg, covox and sio_fifo on. There is no room for everything. copper needs sample
+
 my %variants = 
 (
 	"COMMON" =>
