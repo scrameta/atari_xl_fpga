@@ -16,19 +16,17 @@ my $VGA = 2;
 #set_parameter -name TV 1
 
 #PokeyMAX: quad, sid, psg, sample, copper, amy, sio_fifo and audio_routing are generics of the top level, 1:on 0:off.
-#There is no room for amy. copper is about 1,400 logic elements and 2 memory blocks more: tight
+#The top level has two POKEYs, sid, psg, covox and sio_fifo on. There is no room for everything. copper needs sample
 
 my %variants = 
 (
 	"PAL" => 
 	{
-		"TV" => $PAL,
-		"copper" => 0
+		"TV" => $PAL
 	},
 	"NTSC" =>
 	{
-		"TV" => $NTSC,
-		"copper" => 0
+		"TV" => $NTSC
 	}
 );
 

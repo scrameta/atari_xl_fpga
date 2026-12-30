@@ -19,14 +19,14 @@ GENERIC
 	TV : integer; -- 1 = PAL, 0=NTSC
 	sio_fifo : integer := 1; -- SIO FIFO in the first POKEY, one memory block
 
-		-- PokeyMAX, see atari800core. All of it is too much for these FPGAs: see build.sh
-		quad : integer := 1;
+		-- PokeyMAX, see atari800core. Two POKEYs, two SIDs, two PSGs and covox. All of it is too much for these FPGAs
+		quad : integer := 0;
 		sid : integer := 1;
 		psg : integer := 1;
-		sample : integer := 1;
+		sample : integer := 0;
 		copper : integer := 0;
 		amy : integer := 0;
-		audio_routing : integer := 1;
+		audio_routing : integer := 0;
 
 		new_sdram : integer := 1 -- 0:sdram_statemachine, 1:sdram_cache and sdram_multiport, see sdram_atari
 );
@@ -423,7 +423,7 @@ atarixl_simple_sdram1 : entity work.atari800core_simple_sdram
 		copper => copper,
 		amy => amy,
 		audio_routing => audio_routing,
-		sample_ram_port => new_sdram,
+		sample_ram_port => new_sdram*sample,
 		pokeymax_version => "CHAMEL 1"
 	)
 	PORT MAP
@@ -873,6 +873,7 @@ sdram_adaptor : entity work.sdram_atari
 	GENERIC MAP
 	(
 		multiport => new_sdram,
+		sample_port => sample,
 		cache_bits => 12 -- 4KB: 5 memory blocks
 	)
 	PORT MAP(CLK_SYSTEM => CLK,
