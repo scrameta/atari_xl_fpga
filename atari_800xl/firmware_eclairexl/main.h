@@ -103,10 +103,11 @@ BIT_REG(,0x01,4,tv,zpu_out6)
 BIT_REG(,0x01,5,scanlines,zpu_out6)
 BIT_REG(,0x01,6,csync,zpu_out6)
 // CORE_OPTIONS: the options are on a page of their own. With CORE_OPTIONS_SMALL too: just stereo/mono,
-// SIO FIFO and freezer, in the settings, for cores without PokeyMAX and VBXE
+// SIO FIFO and freezer, in the settings, for cores without VBXE. With CORE_OPTIONS_POKEYMAX too, PokeyMAX is
+// a third choice next to stereo/mono
 #ifdef CORE_OPTIONS
 // 0 is the default for all of these, as in settings that were saved before they were there
-#ifndef CORE_OPTIONS_SMALL
+#if !defined(CORE_OPTIONS_SMALL) || defined(CORE_OPTIONS_POKEYMAX)
 BIT_REG(,0x03,8,pokey_mode,zpu_out6) // PokeyMAX, stereo POKEY, mono POKEY
 #endif
 #define OPTION_POKEY_MONO (2<<8)

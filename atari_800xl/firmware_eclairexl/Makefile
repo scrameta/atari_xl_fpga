@@ -292,7 +292,7 @@ $(PAPILIODUO_BUILD_DIR)/%.o: %.c Makefile
 
 $(CHAMELEON_BUILD_DIR)/%.o: %.c Makefile
 	mkdir -p `dirname $@`
-	$(CC) -I$(CHAMELEON_DIR) $(CFLAGS) -DMAX_VIDEO_MODE=1 -DCORE_OPTIONS -DCORE_OPTIONS_SMALL -o $@ -c $<
+	$(CC) -I$(CHAMELEON_DIR) $(CFLAGS) -DMAX_VIDEO_MODE=1 -DCORE_OPTIONS -DCORE_OPTIONS_SMALL -DCORE_OPTIONS_POKEYMAX -o $@ -c $<
 
 $(DE1_BUILD_DIR)/%.o: %.c Makefile
 	mkdir -p `dirname $@`

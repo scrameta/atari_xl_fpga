@@ -14,7 +14,18 @@ LIBRARY work;
 ENTITY atari800core_mist IS 
 	GENERIC
 	(
-		sio_fifo : integer := 1 -- SIO FIFO in the first POKEY, one memory block
+		sio_fifo : integer := 1; -- SIO FIFO in the first POKEY, one memory block
+
+		-- PokeyMAX, see atari800core. All of it is too much for these FPGAs: see build.sh
+		quad : integer := 1;
+		sid : integer := 1;
+		psg : integer := 1;
+		sample : integer := 1;
+		copper : integer := 0;
+		amy : integer := 0;
+		audio_routing : integer := 1;
+
+		new_sdram : integer := 1 -- 0:sdram_statemachine, 1:sdram_cache and sdram_multiport, see sdram_atari
 	);
 	PORT
 	(
@@ -234,8 +245,15 @@ component user_io
   signal SDRAM_WIDTH_32bit_ACCESS : std_logic;
 
   signal SDRAM_REFRESH : std_logic;
-  
   signal SDRAM_RESET_N : std_logic;
+
+  -- PokeyMAX's sample RAM
+  signal SAMPLE_RAM_REQUEST : std_logic;
+  signal SAMPLE_RAM_ADDR : std_logic_vector(15 downto 0);
+  signal SAMPLE_RAM_WRITE_ENABLE : std_logic;
+  signal SAMPLE_RAM_WRITE_DATA : std_logic_vector(7 downto 0);
+  signal SAMPLE_RAM_READY : std_logic;
+  signal SAMPLE_RAM_READ_DATA : std_logic_vector(7 downto 0);
 
 	-- dma/virtual drive
 	signal DMA_ADDR_FETCH : std_logic_vector(23 downto 0);
@@ -402,7 +420,7 @@ component user_io
 		"P2OGI,400/800 Memory,8K,16K,32K,48K,52K,4MB Axlon;"&
 		"P2OJ,Keyboard,ISO,ANSI;"&
 		"P2OKM,Drive speed,Standard,Fast-6,Fast-5,Fast-4,Fast-3,Fast-2,Fast-1,Fast-0;"&
-		"P2ON,Dual Pokey,No,Yes;"&
+		"P2OPQ,Sound,PokeyMAX,Stereo Pokey,Mono Pokey;"&
 		"P2OO,SIO FIFO,On,Off;"&
 		"T1,Reset;"&
 		"T2,Cold reset;"&
@@ -602,7 +620,16 @@ BEGIN
 		internal_ram => 0,
 		video_bits => 8,
 		palette => 0,
-		sio_fifo => sio_fifo
+		sio_fifo => sio_fifo,
+		quad => quad,
+		sid => sid,
+		psg => psg,
+		sample => sample,
+		copper => copper,
+		amy => amy,
+		audio_routing => audio_routing,
+		sample_ram_port => new_sdram,
+		pokeymax_version => "MIST    "
 	)
 	PORT MAP
 	(
@@ -651,6 +678,13 @@ BEGIN
 		SDRAM_8BIT_WRITE_ENABLE => SDRAM_WIDTH_8bit_ACCESS,
 		SDRAM_REFRESH => SDRAM_REFRESH,
 
+		SAMPLE_RAM_REQUEST => SAMPLE_RAM_REQUEST,
+		SAMPLE_RAM_ADDR => SAMPLE_RAM_ADDR,
+		SAMPLE_RAM_WRITE_ENABLE => SAMPLE_RAM_WRITE_ENABLE,
+		SAMPLE_RAM_WRITE_DATA => SAMPLE_RAM_WRITE_DATA,
+		SAMPLE_RAM_READY => SAMPLE_RAM_READY,
+		SAMPLE_RAM_READ_DATA => SAMPLE_RAM_READ_DATA,
+
 		DMA_FETCH => dma_fetch,
 		DMA_READ_ENABLE => dma_read_enable,
 		DMA_32BIT_WRITE_ENABLE => dma_32bit_write_enable,
@@ -673,11 +707,11 @@ BEGIN
 		freezer_activate => freezer_activate
 	);
 
-	sdram_adaptor : entity work.sdram_statemachine
-	GENERIC MAP(ADDRESS_WIDTH => 22,
-		AP_BIT => 10,
-		COLUMN_WIDTH => 8,
-		ROW_WIDTH => 12
+	sdram_adaptor : entity work.sdram_atari
+	GENERIC MAP
+	(
+		multiport => new_sdram,
+		cache_bits => 12 -- 4KB: 5 memory blocks
 	)
 	PORT MAP(CLK_SYSTEM => CLK,
 		CLK_SDRAM => CLK_SDRAM,
@@ -692,6 +726,12 @@ BEGIN
 		ADDRESS_IN => SDRAM_ADDR,
 		DATA_IN => SDRAM_DI,
 		SDRAM_DQ => SDRAM_DQ,
+		SAMPLE_RAM_REQUEST => SAMPLE_RAM_REQUEST,
+		SAMPLE_RAM_WRITE_ENABLE => SAMPLE_RAM_WRITE_ENABLE,
+		SAMPLE_RAM_ADDR => SAMPLE_RAM_ADDR,
+		SAMPLE_RAM_WRITE_DATA => SAMPLE_RAM_WRITE_DATA,
+		SAMPLE_RAM_READY => SAMPLE_RAM_READY,
+		SAMPLE_RAM_READ_DATA => SAMPLE_RAM_READ_DATA,
 		COMPLETE => SDRAM_REQUEST_COMPLETE,
 		SDRAM_BA0 => SDRAM_BA(0),
 		SDRAM_BA1 => SDRAM_BA(1),
@@ -703,11 +743,10 @@ BEGIN
 		SDRAM_ldqm => SDRAM_DQML,
 		SDRAM_udqm => SDRAM_DQMH,
 		DATA_OUT => SDRAM_DO,
-		SDRAM_ADDR => SDRAM_A(11 downto 0),
+		SDRAM_ADDR => SDRAM_A,
 		reset_client_n => SDRAM_RESET_N
 	);
 		 
-	SDRAM_A(12) <= '0';
 
 	mist_data_io: data_io
 	port map (
@@ -1109,7 +1148,7 @@ BEGIN
 		pokeymax_mode_next <= pokeymax_mode_reg;
 		sio_fifo_switch_next <= sio_fifo_switch_reg;
 		if (reset_atari = '1') then
-			pokeymax_mode_next <= not(mist_status(23))&'0'; -- one POKEY, or all there is: see atari800core
+			pokeymax_mode_next <= mist_status(26 downto 25); -- see atari800core
 			sio_fifo_switch_next <= not(mist_status(24));
 		end if;
 	end process;

@@ -12,10 +12,14 @@ my $NTSC = 0;
 #Added like this to the generated qsf
 #set_parameter -name TV 1
 
+#PokeyMAX: quad, sid, psg, sample, copper, amy, sio_fifo and audio_routing are generics of the top level, 1:on 0:off.
+#There is no room for amy. copper is about 1,400 logic elements and 2 memory blocks more: tight
+
 my %variants = 
 (
 	"COMMON" =>
 	{
+		"copper" => 0
 	}
 );
 

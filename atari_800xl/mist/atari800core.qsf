@@ -318,3 +318,6 @@ set_global_assignment -name QIP_FILE clkctrl.qip
 set_global_assignment -name QIP_FILE pll_reconfig.qip
 set_global_assignment -name QIP_FILE pal_rom.qip
 set_global_assignment -name QIP_FILE ntsc_rom.qip
+
+# PokeyMAX takes half of this FPGA, and its parts have clocks to spare
+set_instance_assignment -name CYCLONEII_OPTIMIZATION_TECHNIQUE AREA -to "atari800core_simple_sdram:atarixl_simple_sdram1|atari800core:atari800xl|pokeymax_atari:pokeymax1"
