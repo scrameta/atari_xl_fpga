@@ -373,6 +373,14 @@ void eraseSector(unsigned char sector)
 	}
 }
 
+void restrictItem(unsigned char selected, unsigned char on, const char * name)
+{
+    revers(0);
+    cputc(selected ? '>' : ' ');
+    revers(on!=0);
+    cputs(name);
+}
+
 void renderLine(unsigned long * flash1, unsigned long * flash2, unsigned char mode, unsigned char activeLine, unsigned char line, unsigned char col)
 {
     unsigned char val;
@@ -431,38 +439,15 @@ void renderLine(unsigned long * flash1, unsigned long * flash2, unsigned char mo
             break;
         case CORE_RESTRICT:
             revers(activeLine==CORE_RESTRICT);
+            // inverse is on here, so > shows the column
             val = ((*flash2)>>8)&RESTRICT_MASK;
-            cprintf("Restrict      : ");
-            revers(activeLine==CORE_RESTRICT && col==0);
-            if (val&2)
-        	    cprintf("quad");
-            else if (val&1)
-        	    cprintf("dual");
-            else
-        	    cprintf("mono");
-            revers(activeLine==CORE_RESTRICT && col==1);
-            if (val&4)
-        	    cprintf(" sid");
-            else
-        	    cprintf("!sid");
-            revers(activeLine==CORE_RESTRICT && col==2);
-            if (val&8)
-        	    cprintf(" psg");
-            else
-        	    cprintf("!psg");
-            revers(activeLine==CORE_RESTRICT && col==3);
-            if (val&16)
-        	    cprintf(" covox");
-            else
-        	    cprintf("!covox");
+            cprintf("Restrict      :");
+            restrictItem(activeLine==CORE_RESTRICT && col==0,1,(val&2) ? "quad" : (val&1) ? "dual" : "mono");
+            restrictItem(activeLine==CORE_RESTRICT && col==1,val&4,"sid");
+            restrictItem(activeLine==CORE_RESTRICT && col==2,val&8,"psg");
+            restrictItem(activeLine==CORE_RESTRICT && col==3,val&16,"covox");
             if (has_amy())
-            {
-                    revers(activeLine==CORE_RESTRICT && col==4);
-                    if (val&32)
-                	    cprintf(" amy");
-                    else
-                	    cprintf("!amy");
-            }
+                    restrictItem(activeLine==CORE_RESTRICT && col==4,val&32,"amy");
     	break;
         case CORE_OUTPUT:
             revers(activeLine==CORE_OUTPUT);
