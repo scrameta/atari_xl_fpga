@@ -47,24 +47,6 @@ ARCHITECTURE vhdl OF switch_pal_ntsc IS
     signal pll_reconfig_scandataout : std_logic;
     signal pll_reconfig_scandone : std_logic;
     signal pll_reconfig_busy : std_logic;
-    
-    signal pll_reconfig_areset_pal : std_logic;
-    signal pll_reconfig_configupdate_pal : std_logic;
-    signal pll_reconfig_scanclk_pal : std_logic;
-    signal pll_reconfig_scanclkena_pal : std_logic;
-    signal pll_reconfig_scandata_pal : std_logic;
-    signal pll_reconfig_scandataout_pal : std_logic;
-    signal pll_reconfig_scandone_pal : std_logic;
-    signal pll_reconfig_busy_pal : std_logic;
-
-    signal pll_reconfig_areset_ntsc : std_logic;
-    signal pll_reconfig_configupdate_ntsc : std_logic;
-    signal pll_reconfig_scanclk_ntsc : std_logic;
-    signal pll_reconfig_scanclkena_ntsc : std_logic;
-    signal pll_reconfig_scandata_ntsc : std_logic;
-    signal pll_reconfig_scandataout_ntsc : std_logic;
-    signal pll_reconfig_scandone_ntsc : std_logic;
-    signal pll_reconfig_busy_ntsc : std_logic;
 
     signal pll_pause_counter_reg : std_logic_vector(29 downto 0);
     signal pll_pause_counter_next : std_logic_vector(29 downto 0);    
@@ -90,8 +72,6 @@ ARCHITECTURE vhdl OF switch_pal_ntsc IS
     signal pll_trigger_reconfig_downstream : std_logic;  
     
     signal pll_upstream_reset : std_logic;
-    signal pll_upstream_reset_pal : std_logic;
-    signal pll_upstream_reset_ntsc : std_logic;
     signal pll_downstream_reset : std_logic;
     
     signal reset_n_next : std_logic;
@@ -136,48 +116,12 @@ BEGIN
              locked => PLL_LOCKED
              );
      
-     process(reconfig_to_pal_reg,
-        pll_reconfig_scanclk_pal, pll_reconfig_scanclkena_pal, pll_reconfig_busy_pal, pll_reconfig_areset_pal,pll_reconfig_scandata_pal,pll_reconfig_configupdate_pal,
-        pll_reconfig_scanclk_ntsc, pll_reconfig_scanclkena_ntsc, pll_reconfig_busy_ntsc, pll_reconfig_areset_ntsc,pll_reconfig_scandata_ntsc,pll_reconfig_configupdate_ntsc,
-        pll_upstream_reset,pll_reconfig_scandone,pll_reconfig_scandataout
-    )
-     begin
-        pll_upstream_reset_pal<= '0';
-        pll_upstream_reset_ntsc <= '0';            
-        pll_reconfig_scandone_pal <= '0';
-        pll_reconfig_scandone_ntsc <= '0';
-        pll_reconfig_scandataout_pal <= '0';
-        pll_reconfig_scandataout_ntsc <= '0';
-     
-        if (reconfig_to_pal_reg='1') then
-            pll_reconfig_scanclk<=pll_reconfig_scanclk_pal;
-            pll_reconfig_scanclkena<=pll_reconfig_scanclkena_pal;
-            pll_reconfig_scandata<= pll_reconfig_scandata_pal;
-            pll_reconfig_busy <= pll_reconfig_busy_pal;
-            pll_reconfig_areset <= pll_reconfig_areset_pal;                
-            pll_reconfig_configupdate <= pll_reconfig_configupdate_pal;
-                            
-            pll_upstream_reset_pal <= pll_upstream_reset;
-            pll_reconfig_scandone_pal <= pll_reconfig_scandone;
-            pll_reconfig_scandataout_pal <= pll_reconfig_scandataout;                
-        else
-            pll_reconfig_scanclk<=pll_reconfig_scanclk_ntsc;
-            pll_reconfig_scanclkena<=pll_reconfig_scanclkena_ntsc;
-            pll_reconfig_scandata<= pll_reconfig_scandata_ntsc;
-            pll_reconfig_busy <= pll_reconfig_busy_ntsc;
-            pll_reconfig_areset <= pll_reconfig_areset_ntsc;        
-            pll_reconfig_configupdate <= pll_reconfig_configupdate_ntsc;                
-            
-            pll_upstream_reset_ntsc <= pll_upstream_reset;
-            pll_reconfig_scandone_ntsc  <= pll_reconfig_scandone;
-            pll_reconfig_scandataout_ntsc <= pll_reconfig_scandataout;
-        end if;
-     end process;
-             
+     -- the same for both standards: reconfig_to_pal_reg picks the scan chain
      generic_pll1_reconfig : entity work.video_pll_reconfig
      PORT MAP
      ( 
-         busy    => pll_reconfig_busy_ntsc,
+         pal     => reconfig_to_pal_reg,
+         busy    => pll_reconfig_busy,
          clock => RECONFIG_CLK,
          counter_param    => (OTHERS => '0'),
          counter_type    => (OTHERS => '0'),
@@ -185,42 +129,18 @@ BEGIN
          read_param    => '0',
          write_param => '0',
          --data_out    :    OUT  STD_LOGIC_VECTOR (8 DOWNTO 0);
-         pll_areset    => pll_reconfig_areset_ntsc,
-         pll_areset_in    => pll_upstream_reset_ntsc,
-         pll_configupdate    => pll_reconfig_configupdate_ntsc,
-         pll_scanclk => pll_reconfig_scanclk_ntsc,
-         pll_scanclkena => pll_reconfig_scanclkena_ntsc,
-         pll_scandata => pll_reconfig_scandata_ntsc,
+         pll_areset    => pll_reconfig_areset,
+         pll_areset_in    => pll_upstream_reset,
+         pll_configupdate    => pll_reconfig_configupdate,
+         pll_scanclk => pll_reconfig_scanclk,
+         pll_scanclkena => pll_reconfig_scanclkena,
+         pll_scandata => pll_reconfig_scandata,
          pll_scandataout => pll_reconfig_scandataout,
          pll_scandone    => pll_reconfig_scandone,
          
          reconfig => pll_trigger_reconfig,
          reset => not(RESET_N)
      );     
-
-     generic_pll1_reconfig_pal : entity work.video_pll_reconfig_pal
-     PORT MAP
-     ( 
-         busy    => pll_reconfig_busy_pal,
-         clock => RECONFIG_CLK,
-         counter_param    => (OTHERS => '0'),
-         counter_type    => (OTHERS => '0'),
-         data_in    => (OTHERS => '0'),
-         read_param    => '0',
-         write_param => '0',
-         --data_out    :    OUT  STD_LOGIC_VECTOR (8 DOWNTO 0);
-         pll_areset    => pll_reconfig_areset_pal,
-         pll_areset_in    => pll_upstream_reset_pal,
-         pll_configupdate    => pll_reconfig_configupdate_pal,
-         pll_scanclk => pll_reconfig_scanclk_pal,
-         pll_scanclkena => pll_reconfig_scanclkena_pal,
-         pll_scandata => pll_reconfig_scandata_pal,
-         pll_scandataout => pll_reconfig_scandataout,
-         pll_scandone    => pll_reconfig_scandone,
-         
-         reconfig => pll_trigger_reconfig,
-         reset => not(RESET_N)
-     ); 
 
      process(RECONFIG_CLK,RESET_N)
      begin

@@ -39,6 +39,7 @@ struct usb_host usb_porta;
 struct usb_host usb_portb;
 #endif
 
+#ifdef TEST_RAM
 void test_ram()
 {
 	int i;
@@ -82,6 +83,7 @@ void test_ram()
 		}
 	}
 }
+#endif
 
 int init_sd()
 {
