@@ -102,8 +102,8 @@ BIT_REG(,0x07,0,video,zpu_out6)
 BIT_REG(,0x01,4,tv,zpu_out6)
 BIT_REG(,0x01,5,scanlines,zpu_out6)
 BIT_REG(,0x01,6,csync,zpu_out6)
-// CORE_OPTIONS: the options are on a page of their own. With CORE_OPTIONS_SMALL too: just stereo/mono and
-// SIO FIFO, in the settings, for cores without PokeyMAX and little ROM
+// CORE_OPTIONS: the options are on a page of their own. With CORE_OPTIONS_SMALL too: just stereo/mono,
+// SIO FIFO and freezer, in the settings, for cores without PokeyMAX and VBXE
 #ifdef CORE_OPTIONS
 // 0 is the default for all of these, as in settings that were saved before they were there
 #ifndef CORE_OPTIONS_SMALL
@@ -197,7 +197,7 @@ void clear_main_ram(int clear_cart)
 
 void enable_freezer()
 {
-#if defined(CORE_OPTIONS) && !defined(CORE_OPTIONS_SMALL)
+#ifdef CORE_OPTIONS
 	set_freezer_enable(freezer_rom_present && !(*zpu_out6&OPTION_FREEZER_OFF));
 #else
 	set_freezer_enable(freezer_rom_present);

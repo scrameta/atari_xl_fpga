@@ -1075,56 +1075,19 @@ void menuStatus2(void * menuData, struct joystick_status * joy)
 }
 #endif
 
-#ifdef CORE_OPTIONS_SMALL
-void menuPrintPokey(void * menuData, void * itemData)
-{
-	printf("POKEY:%s", (*zpu_out6&OPTION_POKEY_MONO) ? "Mono" : "Stereo");
-}
-
-void menuPrintFifo(void * menuData, void * itemData)
-{
-	printf("SIO FIFO:%s", (*zpu_out6&OPTION_FIFO_OFF) ? "Off" : "On");
-}
-
-void menuOption(void * menuData, struct joystick_status * joy, int off)
-{
-	*zpu_out6 ^= off;
-}
-#elif defined(CORE_OPTIONS)
-static char const * const sound_names[] =
-{
-	"PokeyMAX",
-	"Stereo POKEY",
-	"Mono POKEY"
-};
-
-int sound_present()
-{
-	return *zpu_in2&1;
-}
-
+#ifdef CORE_OPTIONS
 // for these the item is the bit in zpu_out6 that turns it off
 int option_present(int off)
 {
+#ifdef CORE_OPTIONS_SMALL
+	return off != OPTION_FREEZER_OFF || freezer_rom_present;
+#else
 	if (off == OPTION_VBXE_OFF)
 		return *zpu_in2&2;
 	if (off == OPTION_FIFO_OFF)
 		return *zpu_in2&4;
 	return freezer_rom_present;
-}
-
-void menuPrintSound(void * menuData, void * itemData)
-{
-	printf("Sound:%s", sound_present() ? sound_names[get_pokey_mode()] : "None");
-}
-
-void menuSound(void * menuData, struct joystick_status * joy)
-{
-	int mode = get_pokey_mode() + joy->x_;
-	if (mode<0) mode = 0;
-	if (mode>2) mode = 2;
-	if (sound_present())
-		set_pokey_mode(mode);
+#endif
 }
 
 void menuPrintOption(void * menuData, void * itemData)
@@ -1145,6 +1108,38 @@ void menuOption(void * menuData, struct joystick_status * joy, int off)
 	after_set_reg_hook();
 }
 
+#ifdef CORE_OPTIONS_SMALL
+void menuPrintPokey(void * menuData, void * itemData)
+{
+	printf("POKEY:%s", (*zpu_out6&OPTION_POKEY_MONO) ? "Mono" : "Stereo");
+}
+#else
+static char const * const sound_names[] =
+{
+	"PokeyMAX",
+	"Stereo POKEY",
+	"Mono POKEY"
+};
+
+int sound_present()
+{
+	return *zpu_in2&1;
+}
+
+void menuPrintSound(void * menuData, void * itemData)
+{
+	printf("Sound:%s", sound_present() ? sound_names[get_pokey_mode()] : "None");
+}
+
+void menuSound(void * menuData, struct joystick_status * joy)
+{
+	int mode = get_pokey_mode() + joy->x_;
+	if (mode<0) mode = 0;
+	if (mode>2) mode = 2;
+	if (sound_present())
+		set_pokey_mode(mode);
+}
+
 int options_menu()
 {
 	struct MenuEntry entries[] =
@@ -1160,6 +1155,7 @@ int options_menu()
 	return display_menu("Options",&entries[0], 0, 0);
 }
 #endif
+#endif
 
 int settings_menu()
 {
@@ -1169,7 +1165,9 @@ int settings_menu()
 	struct MenuEntry entries[] = 
 	{
 		{&menuPrintProfile,0,&menuProfile,MENU_FLAG_MOVE|MENU_FLAG_FIRE},
+#ifndef CORE_OPTIONS_SMALL // the screen has no more lines
 		{0,0,0,0}, //blank line
+#endif
 		{&menuPrintCpu,0,&menuCpu,MENU_FLAG_MOVE|MENU_FLAG_FIRE},
 		{&menuPrintDriveTurbo,0,&menuDriveTurbo,MENU_FLAG_MOVE},
 		{&menuPrintSystem,0,&menuSystem,MENU_FLAG_MOVE|MENU_FLAG_FIRE},
@@ -1177,7 +1175,8 @@ int settings_menu()
 		{&menuPrintKeyboard,0,&menuKeyboard,MENU_FLAG_FIRE},
 #ifdef CORE_OPTIONS_SMALL
 		{&menuPrintPokey,(void *)OPTION_POKEY_MONO,&menuOption,MENU_FLAG_FIRE},
-		{&menuPrintFifo,(void *)OPTION_FIFO_OFF,&menuOption,MENU_FLAG_FIRE},
+		{&menuPrintOption,(void *)OPTION_FIFO_OFF,&menuOption,MENU_FLAG_FIRE},
+		{&menuPrintOption,(void *)OPTION_FREEZER_OFF,&menuOption,MENU_FLAG_FIRE},
 #elif defined(CORE_OPTIONS)
 		{0,"Options",&options_menu,MENU_FLAG_FIRE},
 #endif
