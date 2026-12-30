@@ -38,7 +38,6 @@ foreach my $variant (sort keys %variants)
 	`cp ../mcc_common/*delayed_reconfig*.* $dir`;
 	`cp sdram_ctrl_3_ports.v $dir`;
 	`cp zpu_rom.* $dir`;
-	`cp video_pll_reconfig* $dir`;
 	`cp clkctrl* $dir`;
 	`cp switch_pal_ntsc.vhd $dir`;
 	`cp ntsc.mif  pal.mif $dir`;

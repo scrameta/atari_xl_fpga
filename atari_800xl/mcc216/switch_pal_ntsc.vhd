@@ -121,7 +121,7 @@ BEGIN
              );
      
      -- the same for both standards: reconfig_to_pal_reg picks the scan chain
-     generic_pll1_reconfig : entity work.video_pll_reconfig
+     generic_pll1_reconfig : entity work.pll_reconfig_pal_ntsc
      PORT MAP
      ( 
          pal     => reconfig_to_pal_reg,
