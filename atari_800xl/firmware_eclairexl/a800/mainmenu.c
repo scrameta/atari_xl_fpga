@@ -39,6 +39,7 @@ struct usb_host usb_porta;
 struct usb_host usb_portb;
 #endif
 
+#ifdef TEST_RAM
 void test_ram()
 {
 	int i;
@@ -82,6 +83,7 @@ void test_ram()
 		}
 	}
 }
+#endif
 
 int init_sd()
 {
@@ -342,7 +344,7 @@ void load_roms(int profile)
 	}
 #endif
 
-	set_freezer_enable(freezer_rom_present);
+	enable_freezer();
 }
 
 void mainmenu()
@@ -1075,17 +1077,113 @@ void menuStatus2(void * menuData, struct joystick_status * joy)
 }
 #endif
 
+#ifdef CORE_OPTIONS
+// for these the item is the bit in zpu_out6 that turns it off
+int option_present(int off)
+{
+#ifdef CORE_OPTIONS_SMALL
+	return off != OPTION_FREEZER_OFF || freezer_rom_present;
+#else
+	if (off == OPTION_VBXE_OFF)
+		return *zpu_in2&2;
+	if (off == OPTION_FIFO_OFF)
+		return *zpu_in2&4;
+	return freezer_rom_present;
+#endif
+}
+
+void menuPrintOption(void * menuData, void * itemData)
+{
+	int off = (int)itemData;
+	char const * name = "Turbo freezer";
+	if (off == OPTION_VBXE_OFF)
+		name = "VBXE";
+	else if (off == OPTION_FIFO_OFF)
+		name = "SIO FIFO";
+	printf("%s:%s", name, !option_present(off) ? "None" : (*zpu_out6&off) ? "Off" : "On");
+}
+
+void menuOption(void * menuData, struct joystick_status * joy, int off)
+{
+	if (option_present(off))
+		*zpu_out6 ^= off;
+	after_set_reg_hook();
+}
+
+#ifdef CORE_OPTIONS_SMALL
+void menuPrintPokey(void * menuData, void * itemData)
+{
+	printf("POKEY:%s", (*zpu_out6&OPTION_POKEY_MONO) ? "Mono" : "Stereo");
+}
+#else
+static char const * const sound_names[] =
+{
+	"PokeyMAX",
+	"Stereo POKEY",
+	"Mono POKEY"
+};
+
+int sound_present()
+{
+	return *zpu_in2&1;
+}
+
+void menuPrintSound(void * menuData, void * itemData)
+{
+	printf("Sound:%s", sound_present() ? sound_names[get_pokey_mode()] : "None");
+}
+
+void menuSound(void * menuData, struct joystick_status * joy)
+{
+	int mode = get_pokey_mode() + joy->x_;
+	if (mode<0) mode = 0;
+	if (mode>2) mode = 2;
+	if (sound_present())
+		set_pokey_mode(mode);
+}
+
+int options_menu()
+{
+	struct MenuEntry entries[] =
+	{
+		{&menuPrintSound,0,&menuSound,MENU_FLAG_MOVE},
+		{&menuPrintOption,(void *)OPTION_VBXE_OFF,&menuOption,MENU_FLAG_FIRE},
+		{&menuPrintOption,(void *)OPTION_FIFO_OFF,&menuOption,MENU_FLAG_FIRE},
+		{&menuPrintOption,(void *)OPTION_FREEZER_OFF,&menuOption,MENU_FLAG_FIRE},
+		{0,0,0,0}, //blank line
+		{0,"Exit",0,MENU_FLAG_FINAL|MENU_FLAG_EXIT}
+	};
+
+	return display_menu("Options",&entries[0], 0, 0);
+}
+#endif
+#endif
+
 int settings_menu()
 {
+#ifdef CORE_OPTIONS
+	int old_options = *zpu_out6;
+#endif
 	struct MenuEntry entries[] = 
 	{
 		{&menuPrintProfile,0,&menuProfile,MENU_FLAG_MOVE|MENU_FLAG_FIRE},
+#ifndef CORE_OPTIONS_SMALL // the screen has no more lines
 		{0,0,0,0}, //blank line
+#endif
 		{&menuPrintCpu,0,&menuCpu,MENU_FLAG_MOVE|MENU_FLAG_FIRE},
 		{&menuPrintDriveTurbo,0,&menuDriveTurbo,MENU_FLAG_MOVE},
 		{&menuPrintSystem,0,&menuSystem,MENU_FLAG_MOVE|MENU_FLAG_FIRE},
 		{&menuPrintOS,0,&menuOS,MENU_FLAG_FIRE},
 		{&menuPrintKeyboard,0,&menuKeyboard,MENU_FLAG_FIRE},
+#ifdef CORE_OPTIONS_SMALL
+		{&menuPrintPokey,(void *)OPTION_POKEY_MONO,&menuOption,MENU_FLAG_FIRE},
+#ifndef NO_SIO_FIFO
+		{&menuPrintOption,(void *)OPTION_FIFO_OFF,&menuOption,MENU_FLAG_FIRE},
+#endif
+		{&menuPrintOption,(void *)OPTION_FREEZER_OFF,&menuOption,MENU_FLAG_FIRE},
+#elif defined(CORE_OPTIONS)
+		{0,"Options",&options_menu,MENU_FLAG_FIRE},
+#endif
 		{0,0,0,0}, //blank line
 #ifndef NO_VIDEO_MODE
 		{&menuPrintVideoMode,0,&menuVideoMode,MENU_FLAG_MOVE},
@@ -1113,7 +1211,9 @@ int settings_menu()
 #else
 		{0,"Exit",0,MENU_FLAG_FINAL|MENU_FLAG_EXIT},
 #endif
+#ifndef CORE_OPTIONS // the screen has no more lines
 		{0,0,0,0}, //blank line
+#endif
 #ifndef NO_FLASH
 		{&menuStatus1,0,0,0},
 		{&menuStatus2,0,0,MENU_FLAG_FINAL},
@@ -1128,7 +1228,12 @@ int settings_menu()
 	updateMenuDataFlashInfo(&menuData);
 
 	display_menu("Settings",&entries[0], &menuSettingsHotKeys, &menuData);
+#ifdef CORE_OPTIONS
+	// the Atari can't go on with other hardware
+	return ((*zpu_out6^old_options)&OPTIONS_WITH_REBOOT) != 0;
+#else
 	return 0;
+#endif
 
 /*		case 9:
 		case 10:
@@ -1224,7 +1329,7 @@ void actions()
 		if (do_reboot)
 			reboot(1);
 		else {
-			set_freezer_enable(freezer_rom_present);
+			enable_freezer();
 			set_pause_6502(0);
 		}
 	}
@@ -1250,7 +1355,7 @@ void actions()
 
 		debug_pos = -1;
 		restore();
-		set_freezer_enable(freezer_rom_present);
+		enable_freezer();
 		set_pause_6502(0);
 #else*/
 		set_pause_6502(1);
@@ -1263,7 +1368,7 @@ void actions()
 		if (do_reboot)
 			reboot(1);
 		else {
-			set_freezer_enable(freezer_rom_present);
+			enable_freezer();
 			set_pause_6502(0);
 		}
 	}

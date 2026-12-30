@@ -33,6 +33,7 @@ void usb_log_init(struct SimpleFile * file)
 		usb_file = 0;
 }
 
+#ifdef USB_LOG // with the macros in debug.h
 static void putcp(void* p,char c)
 	{
 	*(*((char**)p))++ = c;
@@ -62,4 +63,4 @@ void usb_log(char *fmt, ...)
 
 	va_end(va);
 }
-
+#endif

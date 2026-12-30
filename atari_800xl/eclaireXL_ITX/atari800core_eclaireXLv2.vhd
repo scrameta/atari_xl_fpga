@@ -382,6 +382,9 @@ end component;
 	signal ZPU_OUT3 : std_logic_vector(31 downto 0);
 	signal ZPU_OUT4 : std_logic_vector(31 downto 0);
 	signal ZPU_OUT6 : std_logic_vector(31 downto 0);
+	signal pokeymax_mode : std_logic_vector(1 downto 0);
+	signal sio_fifo_switch : std_logic;
+	signal core_options : std_logic_vector(2 downto 0);
 	signal ZPU_OUT7 : std_logic_vector(31 downto 0);
 
 	signal zpu_pokey_enable : std_logic;
@@ -1115,6 +1118,8 @@ atari800 : entity work.atari800core
 		AUDIO_L => AUDIO_L_PCM,
 		AUDIO_R => AUDIO_R_PCM,
 		SIO_AUDIO => ADC_PBISIO(8 downto 1),
+		POKEYMAX_MODE => pokeymax_mode,
+		SIO_FIFO_SWITCH => sio_fifo_switch,
 
 		CA1_IN => CA1_IN,
 		CB1_IN => CB1_IN,
@@ -1312,7 +1317,7 @@ zpu: entity work.zpucore
 			(atari_keyboard(28))&ps2_keys(16#5A#)&ps2_keys(16#174#)&ps2_keys(16#16B#)&ps2_keys(16#172#)&ps2_keys(16#175#)& -- (esc)FLRDU
 			FKEYS,
 			-- trigger menu with fire!: (FKEYS or (not(TRIG(0))&"00000000000")),
-		ZPU_IN2 => X"00000000",
+		ZPU_IN2 => X"0000000"&'0'&core_options,
 		ZPU_IN3 => atari_keyboard(31 downto 0),
 		ZPU_IN4 => atari_keyboard(63 downto 32),
 
@@ -1358,6 +1363,16 @@ zpu: entity work.zpucore
 	PAL <= zpu_out6(4);
 	scanlines <= zpu_out6(5);
 	csync <= zpu_out6(6);
+
+	-- what the user can turn off: 0 is on, as in the settings saved before these were there
+	pokeymax_mode <= zpu_out6(9 downto 8); -- see atari800core
+	sio_fifo_switch <= not(zpu_out6(11));
+	-- 12: turbo freezer off, only for the firmware
+
+	-- and what is in this build, for the menu
+	core_options(0) <= '1'; -- PokeyMAX, or its first two POKEYs
+	core_options(1) <= '0'; -- VBXE
+	core_options(2) <= '1' when sio_fifo=1 else '0';
 
 --BIT_REG(,0x02,26,video,zpu_out1)
 --BIT_REG(,0x01,28,tv,zpu_out1)
