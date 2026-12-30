@@ -102,11 +102,61 @@ unsigned char col2()
 #define PSG_VOLUME 4 
 #define PSG_MAX 4
 
+// CAPABILITY2 is on the second page of the config: after the first on Pokeymax, before it on Sidmax
+#ifdef SIDMAX
+#define CONFIG_CAP2 (config-16)
+#else
+#define CONFIG_CAP2 (config+16)
+#endif
+
+#define CAP2_AMY 0x01
+#define CAP2_SIO_FIFO 0x08
+#define CAP2_SETTINGS_ONLY 0x20 // no core flash, just a store for the two words of settings
+
+// RESTRICT: 0=stereo 1=quad 2=sid 3=psg 4=covox and sample 5=amy
+#define RESTRICT_MASK 0x3f
+
+// what the core has, without RESTRICT
+unsigned char caps;
+unsigned char caps2;
+
+// The F12 menu of the Atari cores closes the config area, so open it again after each wait for the user
+void openConfig()
+{
+	*detect = 0x3f;
+}
+
+unsigned char getKey()
+{
+	unsigned char key;
+	while (!kbhit());
+	key = cgetc();
+	openConfig();
+	return key;
+}
+
+// The core hides what is restricted, so allow all while reading. This is the only write to RESTRICT before Apply.
+void readCaps()
+{
+	unsigned char allowed = config[7];
+
+	config[7] = RESTRICT_MASK;
+	caps = config[1];
+	caps2 = 0;
+	if ((allowed&0x80) == 0) // 1: older core, without CAPABILITY2
+		caps2 = *CONFIG_CAP2;
+	config[7] = allowed&RESTRICT_MASK;
+}
+
+unsigned char has_amy()
+{
+	return (caps2&CAP2_AMY) != 0;
+}
+
 #ifndef SIDMAX
-// SIO receive FIFO: $D217 bit 7 is 0 when CAPABILITY2 is at $D220, whose bit 3 is the FIFO
 unsigned char has_sio_fifo()
 {
-	return ((config[7]&0x80) == 0) && ((config[16]&0x08) == 0x08);
+	return (caps2&CAP2_SIO_FIFO) != 0;
 }
 #endif
 
@@ -131,8 +181,14 @@ unsigned char mode_maxline(unsigned char mode)
 
 unsigned char has_flash()
 {
-	return ((config[1]&0x40) == 0x40);
+	return (caps&0x40) != 0;
 }
+
+unsigned char has_core_flash()
+{
+	return has_flash() && ((caps2&CAP2_SETTINGS_ONLY) == 0);
+}
+
 unsigned long readFlash(unsigned long addr, unsigned char cfgarea)
 {
 	unsigned long res;
@@ -317,6 +373,14 @@ void eraseSector(unsigned char sector)
 	}
 }
 
+void restrictItem(unsigned char selected, unsigned char on, const char * name)
+{
+    revers(0);
+    cputc(selected ? '>' : ' ');
+    revers(on!=0);
+    cputs(name);
+}
+
 void renderLine(unsigned long * flash1, unsigned long * flash2, unsigned char mode, unsigned char activeLine, unsigned char line, unsigned char col)
 {
     unsigned char val;
@@ -375,30 +439,15 @@ void renderLine(unsigned long * flash1, unsigned long * flash2, unsigned char mo
             break;
         case CORE_RESTRICT:
             revers(activeLine==CORE_RESTRICT);
-            val = ((*flash2)>>8)&0x1f;
-            cprintf("Restrict      : ");
-            revers(activeLine==CORE_RESTRICT && col==0);
-            if (val&2)
-        	    cprintf("quad ");
-            else if (val&1)
-        	    cprintf("dual ");
-            else
-        	    cprintf("mono ");
-            revers(activeLine==CORE_RESTRICT && col==1);
-            if (val&4)
-        	    cprintf(" sid ");
-            else
-        	    cprintf("!sid ");
-            revers(activeLine==CORE_RESTRICT && col==2);
-            if (val&8)
-        	    cprintf(" psg ");
-            else
-        	    cprintf("!psg ");
-            revers(activeLine==CORE_RESTRICT && col==3);
-            if (val&16)
-        	    cprintf(" covox");
-            else
-        	    cprintf("!covox");
+            // inverse is on here, so > shows the column
+            val = ((*flash2)>>8)&RESTRICT_MASK;
+            cprintf("Restrict      :");
+            restrictItem(activeLine==CORE_RESTRICT && col==0,1,(val&2) ? "quad" : (val&1) ? "dual" : "mono");
+            restrictItem(activeLine==CORE_RESTRICT && col==1,val&4,"sid");
+            restrictItem(activeLine==CORE_RESTRICT && col==2,val&8,"psg");
+            restrictItem(activeLine==CORE_RESTRICT && col==3,val&16,"covox");
+            if (has_amy())
+                    restrictItem(activeLine==CORE_RESTRICT && col==4,val&32,"amy");
     	break;
         case CORE_OUTPUT:
             revers(activeLine==CORE_OUTPUT);
@@ -632,11 +681,13 @@ void renderLine(unsigned long * flash1, unsigned long * flash2, unsigned char mo
 void render(unsigned long * flash1, unsigned long * flash2, unsigned char mode, unsigned char activeLine, unsigned char line, unsigned char col)
 {
     unsigned char pokeys;
+    unsigned char allowed;
     unsigned char val;
     unsigned char i;
 #ifndef SIDMAX
     unsigned char prev559;
 #endif
+    openConfig();
     if (line ==255)
     {
 #ifndef SIDMAX
@@ -646,7 +697,7 @@ void render(unsigned long * flash1, unsigned long * flash2, unsigned char mode, 
 	    clrscr();
 	    //textcolor(0xa);
 	    chline(40);
-	    cprintf(PRODUCT " config v1.7 ");
+	    cprintf(PRODUCT " config v1.8 ");
             cprintf(" Core:");
             for (i=0;i!=8;++i)
             {
@@ -662,6 +713,9 @@ void render(unsigned long * flash1, unsigned long * flash2, unsigned char mode, 
 	    if (has_flash())
 	    {
 		    cprintf("  (S)tore config\r\n");
+	    }
+	    if (has_core_flash())
+	    {
 		    cprintf("  (U)pdate core/ (V)erify core\r\n");
 	    }
 	    cprintf("  (Q)uit\r\n");
@@ -670,9 +724,11 @@ void render(unsigned long * flash1, unsigned long * flash2, unsigned char mode, 
     }
     gotoxy(0,2);
 
-    val = ((*flash2)>>8)&0x1f;
-    config[7] = val;
-    val = config[1];
+    // what these settings leave visible: worked out here, as the core only gets them with Apply
+    allowed = ((*flash2)>>8)&RESTRICT_MASK;
+    val = allowed&0x1f;
+    if (val&16) val |= 32; // sample goes with covox
+    val &= caps;
     pokeys = val&0x3;
     switch (pokeys)
     {
@@ -690,10 +746,14 @@ void render(unsigned long * flash1, unsigned long * flash2, unsigned char mode, 
 		    break;
     }
 #ifdef SIDMAX
-    cprintf("Sid:%d pokey:%d psg:%d covox:%d sample:%d",(val&4)==4 ? 2 : 0,pokeys,(val&8)==8 ? 2 : 0,(val&16)==16 ? 1 : 0,(val&32)==32 ? 1 : 0);
+    cprintf("Sid:%d pokey:%d psg:%d ",(val&4)==4 ? 2 : 0,pokeys,(val&8)==8 ? 2 : 0);
 #else
-    cprintf("Pokey:%d sid:%d psg:%d covox:%d sample:%d",pokeys,(val&4)==4 ? 2 : 0,(val&8)==8 ? 2 : 0,(val&16)==16 ? 1 : 0,(val&32)==32 ? 1 : 0);
+    cprintf("Pokey:%d sid:%d psg:%d ",pokeys,(val&4)==4 ? 2 : 0,(val&8)==8 ? 2 : 0);
 #endif
+    if (has_amy())
+	    cprintf("amy:%d covox:%d smp:%d",(allowed&32)==32 ? 1 : 0,(val&16)==16 ? 1 : 0,(val&32)==32 ? 1 : 0); // 39 columns
+    else
+	    cprintf("covox:%d sample:%d",(val&16)==16 ? 1 : 0,(val&32)==32 ? 1 : 0);
 
     if (line>=254)
     {
@@ -867,8 +927,7 @@ void applyConfig(unsigned long flash1, unsigned long flash2)
     chline(40);
 
     cprintf("Press Y to confirm\r\n");
-    while(!kbhit());
-    if (cgetc()=='y') 
+    if (getKey()=='y') 
     {
 	config[0] = flash1&0xff;
 	config[2] = (flash1>>8)&0xff;
@@ -905,6 +964,37 @@ void applyConfig(unsigned long flash1, unsigned long flash2)
     bgcolor(0x00);
 }
 
+#ifndef SIDMAX
+// The Atari cores have no flash: they keep the two words until power off, and the F12 menu saves them
+void storeConfig(unsigned long flash1, unsigned long flash2)
+{
+    clrscr();
+    bgcolor(col1());
+    chline(40);
+    cprintf("Storing config\r\n");
+    cprintf("NB: this applies from the next RESET\r\n");
+    chline(40);
+
+    cprintf("Press Y to confirm\r\n");
+    if (getKey()=='y')
+    {
+	writeFlash(0,0,flash1);
+	writeFlash(1,0,flash2);
+	if (readFlash(0,0)==flash1 && readFlash(1,0)==flash2)
+	{
+		cprintf("Stored until power off\r\n");
+		cprintf("To keep it, save your profile (F12)\r\n");
+	}
+	else
+		cprintf("Verify FAILED\r\n");
+	cprintf("Press key to continue\r\n");
+	getKey();
+    }
+
+    bgcolor(0x00);
+}
+#endif
+
 void saveConfig(unsigned long flash1, unsigned long flash2)
 {
     clrscr();
@@ -916,8 +1006,7 @@ void saveConfig(unsigned long flash1, unsigned long flash2)
     chline(40);
 
     cprintf("Press Y to confirm\r\n");
-    while(!kbhit());
-    if (cgetc()=='y') 
+    if (getKey()=='y') 
     {
 	unsigned int pagesize = getPageSize();
         unsigned long * buffer = (unsigned long *)malloc(pagesize*4);
@@ -961,16 +1050,14 @@ void saveConfig(unsigned long flash1, unsigned long flash2)
 		{
 			cprintf("Verify FAILED\r\n");
 			cprintf("Press key to retry or q to give up\r\n");
-	        	while(!kbhit());
-    			if (cgetc()=='q') 
+    			if (getKey()=='q') 
 				break;
 		}
 		else
 		{
 			cprintf("Verify pass\r\n");
 			cprintf("Press key to continue\r\n");
-	        	while(!kbhit());
-			cgetc();
+			getKey();
 			break;
 		}
 	}
@@ -1005,8 +1092,7 @@ unsigned char confirmCoreDrive(const char * action, char * filename)
 	gotoxy(29,3); //column of the drive digit
         cputc('0'+core_drive);
 	gotoxy(0,7);
-        while(!kbhit());
-        key = cgetc();
+        key = getKey();
         if ((key >= '1') && (key <= '8'))
         {
             core_drive = key - '0';
@@ -1042,8 +1128,7 @@ void updateCore()
     chline(40);
     cprintf("Please insert core.bin into drive");
     cprintf("Press Y to confirm core update");
-    while(!kbhit());
-    if (cgetc()=='y') 
+    if (getKey()=='y') 
 #else
     if (confirmCoreDrive("Updating", filename))
 #endif
@@ -1215,8 +1300,7 @@ void verifyCore()
     chline(40);
     cprintf("Please insert core.bin into drive");
     cprintf("Press Y to confirm core verify");
-    while(!kbhit());
-    if (cgetc()=='y') 
+    if (getKey()=='y') 
 #else
     if (confirmCoreDrive("Verifying", filename))
 #endif
@@ -1320,7 +1404,8 @@ int main (void)
     origbg = bgcolor(0);
     origbord = bordercolor(0);
 
-    *detect = 0x3f; // select config area
+    openConfig();
+    readCaps();
 
     // We have just 8 bytes of data for config
     flash1 = 0; //readFlash(0,0);
@@ -1352,8 +1437,7 @@ int main (void)
 
 	prevline=line;
 
-	while (!kbhit());
-        switch (cgetc())
+        switch (getKey())
 	{
 	case ' ':
 		mode = mode+1;
@@ -1388,6 +1472,11 @@ int main (void)
 			if (col>4)
 				col =4;
 		}
+		else if (mode==MODE_CORE && line==CORE_RESTRICT && has_amy())
+		{
+			if (col>4)
+				col =4;
+		}
 		else
 		{
 			if (col>3)
@@ -1404,17 +1493,20 @@ int main (void)
 		break;
         case 's':
 		// Save config
-                if (has_flash()) saveConfig(flash1,flash2);
+                if (has_core_flash()) saveConfig(flash1,flash2);
+#ifndef SIDMAX
+		else if (has_flash()) storeConfig(flash1,flash2);
+#endif
     		prevline = 255;
 		break;
         case 'u':
 		// Update core
-                if (has_flash()) updateCore();
+                if (has_core_flash()) updateCore();
     		prevline = 255;
 		break;
 	case 'v':
 		// Verify core
-		if (has_flash()) verifyCore();
+		if (has_core_flash()) verifyCore();
 		prevline = 255;
 		break;
         case 'q':
