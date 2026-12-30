@@ -308,7 +308,7 @@ $(ECLAIREXL_BUILD_DIR)/%.o: %.c Makefile
 
 $(MCC_BUILD_DIR)/%.o: %.c Makefile
 	mkdir -p `dirname $@`
-	$(CC) -I$(MCC_DIR) $(CFLAGS_USB) -DNO_VID2I2C -DMAX_VIDEO_MODE=1 -DCORE_OPTIONS -DCORE_OPTIONS_SMALL -o $@ -c $<
+	$(CC) -I$(MCC_DIR) $(CFLAGS_USB) -DNO_VID2I2C -DMAX_VIDEO_MODE=1 -DCORE_OPTIONS -DCORE_OPTIONS_SMALL -DNO_SIO_FIFO -o $@ -c $<
 
 $(MCC_5200_BUILD_DIR)/%.o: %.c Makefile
 	mkdir -p `dirname $@`
@@ -316,7 +316,7 @@ $(MCC_5200_BUILD_DIR)/%.o: %.c Makefile
 
 $(MCCTV_BUILD_DIR)/%.o: %.c Makefile
 	mkdir -p `dirname $@`
-	$(CC) -I$(MCCTV_DIR) $(CFLAGS_USB2) -DNO_VID2I2C -DNO_VIDEO_MODE -DVIDEO_TV_ONLY -DCORE_OPTIONS -DCORE_OPTIONS_SMALL -o $@ -c $<
+	$(CC) -I$(MCCTV_DIR) $(CFLAGS_USB2) -DNO_VID2I2C -DNO_VIDEO_MODE -DVIDEO_TV_ONLY -DCORE_OPTIONS -DCORE_OPTIONS_SMALL -DNO_SIO_FIFO -o $@ -c $<
 
 $(MCCTV_5200_BUILD_DIR)/%.o: %.c Makefile
 	mkdir -p `dirname $@`

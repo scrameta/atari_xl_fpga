@@ -19,7 +19,7 @@ ENTITY atari800core_mcc IS
 		internal_rom : integer;
 		internal_ram : integer;
 		ext_clock : integer;
-		sio_fifo : integer := 1 -- SIO FIFO in the first POKEY, one memory block
+		sio_fifo : integer := 0 -- 1:SIO FIFO in the first POKEY. It takes a memory block, and there are none left
 	);
 	PORT
 	(

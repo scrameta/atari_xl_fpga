@@ -193,8 +193,8 @@ set_global_assignment -name QIP_FILE usbpll.qip
 set_global_assignment -name QIP_FILE pal_pll.qip
 set_global_assignment -name QIP_FILE pll_downstream_pal.qip
 set_global_assignment -name QIP_FILE clkctrl.qip
-set_global_assignment -name VHDL_FILE pll_scan_rom.vhd
-set_global_assignment -name VHDL_FILE pll_reconfig_pal_ntsc.vhd
+set_global_assignment -name QIP_FILE video_pll_reconfig_pal.qip
+set_global_assignment -name QIP_FILE video_pll_reconfig.qip 
 set_global_assignment -name QIP_FILE remote_update.qip
 set_global_assignment -name VHDL_FILE delayed_reconfig.vhd
 set_global_assignment -name VHDL_FILE switch_pal_ntsc.vhd
