@@ -1177,7 +1177,9 @@ int settings_menu()
 		{&menuPrintKeyboard,0,&menuKeyboard,MENU_FLAG_FIRE},
 #ifdef CORE_OPTIONS_SMALL
 		{&menuPrintPokey,(void *)OPTION_POKEY_MONO,&menuOption,MENU_FLAG_FIRE},
+#ifndef NO_SIO_FIFO
 		{&menuPrintOption,(void *)OPTION_FIFO_OFF,&menuOption,MENU_FLAG_FIRE},
+#endif
 		{&menuPrintOption,(void *)OPTION_FREEZER_OFF,&menuOption,MENU_FLAG_FIRE},
 #elif defined(CORE_OPTIONS)
 		{0,"Options",&options_menu,MENU_FLAG_FIRE},
