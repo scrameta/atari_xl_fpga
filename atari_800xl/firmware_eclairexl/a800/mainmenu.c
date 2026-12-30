@@ -1146,12 +1146,34 @@ void menuSound(void * menuData, struct joystick_status * joy)
 		set_pokey_mode(mode);
 }
 
+#ifdef POKEYMAX_SETTINGS
+int pokeymax_stored()
+{
+	return (zpu_pokeymax_settings[0]|zpu_pokeymax_settings[1]) != 0;
+}
+
+void menuPrintPokeymaxSetup(void * menuData, void * itemData)
+{
+	printf("PokeyMAX setup:%s", !(*zpu_in2&8) ? "None" : pokeymax_stored() ? "Custom" : "Default");
+}
+
+// custom ones come from pokeycfg, here they can only be dropped
+void menuPokeymaxSetup(void * menuData, struct joystick_status * joy)
+{
+	zpu_pokeymax_settings[0] = 0;
+	zpu_pokeymax_settings[1] = 0;
+}
+#endif
+
 #ifndef CORE_OPTIONS_SMALL
 int options_menu()
 {
 	struct MenuEntry entries[] =
 	{
 		{&menuPrintSound,0,&menuSound,MENU_FLAG_MOVE},
+#ifdef POKEYMAX_SETTINGS
+		{&menuPrintPokeymaxSetup,0,&menuPokeymaxSetup,MENU_FLAG_FIRE},
+#endif
 		{&menuPrintOption,(void *)OPTION_VBXE_OFF,&menuOption,MENU_FLAG_FIRE},
 		{&menuPrintOption,(void *)OPTION_FIFO_OFF,&menuOption,MENU_FLAG_FIRE},
 		{&menuPrintOption,(void *)OPTION_FREEZER_OFF,&menuOption,MENU_FLAG_FIRE},
@@ -1169,6 +1191,11 @@ int settings_menu()
 {
 #ifdef CORE_OPTIONS
 	int old_options = *zpu_out6;
+#ifdef POKEYMAX_SETTINGS
+	int old_settings[2];
+	old_settings[0] = zpu_pokeymax_settings[0];
+	old_settings[1] = zpu_pokeymax_settings[1];
+#endif
 #endif
 	struct MenuEntry entries[] = 
 	{
@@ -1239,6 +1266,10 @@ int settings_menu()
 
 	display_menu("Settings",&entries[0], &menuSettingsHotKeys, &menuData);
 #ifdef CORE_OPTIONS
+#ifdef POKEYMAX_SETTINGS
+	if (old_settings[0] != zpu_pokeymax_settings[0] || old_settings[1] != zpu_pokeymax_settings[1])
+		return 1;
+#endif
 	// the Atari can't go on with other hardware
 	return ((*zpu_out6^old_options)&OPTIONS_WITH_REBOOT) != 0;
 #else

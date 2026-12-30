@@ -21,14 +21,14 @@
       ((((unsigned long) n) >>  8) & 0x0000FF00) |    \
       ((((unsigned long) n) >> 24) & 0x000000FF) )
 
-unsigned int settings[2];
+unsigned int settings[5]; // the last three: PokeyMAX's settings, see main.h. 0 is none, but the firmware can't make the file longer
 void save(const char * filename)
 {
 	settings[0] = ByteSwap32(settings[0]);
 	settings[1] = ByteSwap32(settings[1]);
 	FILE * fd;
 	fd = fopen(filename,"w");
-	fwrite(&settings[0],8,1,fd);
+	fwrite(&settings[0],sizeof(settings),1,fd);
 	fclose(fd);
 }
 

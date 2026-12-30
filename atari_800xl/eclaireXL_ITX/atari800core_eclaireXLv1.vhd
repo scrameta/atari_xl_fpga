@@ -370,6 +370,11 @@ end component;
 	signal ZPU_OUT4 : std_logic_vector(31 downto 0);
 	signal ZPU_OUT6 : std_logic_vector(31 downto 0);
 	signal pokeymax_mode : std_logic_vector(1 downto 0);
+	signal pokeymax_settings : std_logic_vector(63 downto 0);
+	signal pokeycfg_write : std_logic_vector(1 downto 0);
+	signal pokeycfg_write_data : std_logic_vector(31 downto 0);
+	signal zpu_settings_write : std_logic_vector(1 downto 0);
+	signal zpu_settings_write_data : std_logic_vector(31 downto 0);
 	signal sio_fifo_switch : std_logic;
 	signal core_options : std_logic_vector(2 downto 0);
 	signal ZPU_OUT7 : std_logic_vector(31 downto 0);
@@ -1038,6 +1043,7 @@ atari800 : entity work.atari800core
 		amy => amy,
 		sio_fifo => sio_fifo,
 		audio_routing => audio_routing,
+		pokeymax_settings_store => 1,
 		pokeymax_version => "ECLAIRXL"
 	)
 	PORT MAP
@@ -1059,6 +1065,9 @@ atari800 : entity work.atari800core
 		AUDIO_L => AUDIO_L_PCM,
 		AUDIO_R => AUDIO_R_PCM,
 		SIO_AUDIO => ADC_REG(9 downto 2),
+		POKEYMAX_SETTINGS => pokeymax_settings,
+		POKEYMAX_SETTINGS_WRITE => pokeycfg_write,
+		POKEYMAX_SETTINGS_WRITE_DATA => pokeycfg_write_data,
 		POKEYMAX_MODE => pokeymax_mode,
 		SIO_FIFO_SWITCH => sio_fifo_switch,
 
@@ -1247,7 +1256,7 @@ zpu: entity work.zpucore
 			sd_writeprotect&sd_detect&
 			(atari_keyboard(28))&ps2_keys(16#5A#)&ps2_keys(16#174#)&ps2_keys(16#16B#)&ps2_keys(16#172#)&ps2_keys(16#175#)& -- (esc)FLRDU
 			FKEYS,
-		ZPU_IN2 => X"0000000"&'0'&core_options,
+		ZPU_IN2 => X"0000000"&'1'&core_options, -- 1: ZPU_SETTINGS
 		ZPU_IN3 => atari_keyboard(31 downto 0),
 		ZPU_IN4 => atari_keyboard(63 downto 32),
 
@@ -1259,6 +1268,10 @@ zpu: entity work.zpucore
 		ZPU_OUT5 => open,
 		ZPU_OUT6 => zpu_out6,
 		ZPU_OUT7 => zpu_out7,
+
+		ZPU_SETTINGS => pokeymax_settings,
+		ZPU_SETTINGS_WRITE => zpu_settings_write,
+		ZPU_SETTINGS_WRITE_DATA => zpu_settings_write_data,
 
 		-- USB host
 		CLK_nMHz => CLK_USB,
@@ -1292,6 +1305,20 @@ zpu: entity work.zpucore
 	pokeymax_mode <= zpu_out6(9 downto 8); -- see atari800core
 	sio_fifo_switch <= not(zpu_out6(11));
 	-- 12: turbo freezer off, only for the firmware
+
+	-- PokeyMAX's settings: Store in pokeycfg writes them, and the firmware keeps them in the profile. They stay
+	-- when the Atari is reset, which is when they are taken
+	pokeymax_settings1 : entity work.pokeymax_settings_store
+	PORT MAP
+	(
+		CLK => CLK,
+		RESET_N => RESET_N and sdram_reset_n,
+		ATARI_WRITE => pokeycfg_write,
+		ATARI_WRITE_DATA => pokeycfg_write_data,
+		HOST_WRITE => zpu_settings_write(1)&zpu_settings_write(1)&zpu_settings_write(0)&zpu_settings_write(0),
+		HOST_WRITE_DATA => zpu_settings_write_data&zpu_settings_write_data,
+		SETTINGS => pokeymax_settings
+	);
 
 	-- and what is in this build, for the menu
 	core_options(0) <= '1'; -- PokeyMAX, or its first two POKEYs
