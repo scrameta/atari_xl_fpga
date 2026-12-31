@@ -18,6 +18,9 @@ my $name="eclaireXL";
 
 #PokeyMAX: sid, quad, psg, sample, copper, amy, sio_fifo and audio_routing are the options of the common atari800core
 
+#area: parts that Quartus is to make small rather than fast
+my $area = ["atari800core:atari800|pokeymax_atari:pokeymax1", "zpucore:zpu|zpu_config_regs:config_regs"];
+
 my %variants = 
 (
 	"A2EBAv3rom" =>
@@ -30,6 +33,8 @@ my %variants =
 		"sid" => 0,
 		"psg" => 1,
 		"sample" => 1,
+		"save_logic" => 1,
+		"area" => $area,
 		"new_sdram" => 0 # nearly full, and some have an AS4C16M16S: the pin constraints for the new one do not cover its 2.0ns hold
 	},
 	"A4EBAv3rom" =>
@@ -57,7 +62,9 @@ my %variants =
 		"postfix" => "v1",
 		"sid" => 0,
 		"psg" => 1,
-		"sample" => 1
+		"sample" => 1,
+		"save_logic" => 1,
+		"area" => $area
 	},
 	"A4EBArom" =>
 	{
@@ -217,6 +224,14 @@ foreach my $variant (sort keys %variants)
  	`../makeqsf ../atari800core_eclaireXL$postfix.qsf ./hdmi ./svideo ./common/a8core ./common/a8core/vbxe ./common/pokeymax ./common/pokeymax/*/ ./common/components ./common/zpu ./common/components/usbhostslave`;
 
 	`echo set_global_assignment -name DEVICE $fpga >> atari800core_eclaireXL$postfix.qsf`;
+
+	if (exists $variants{$variant}->{"area"})
+	{
+		open(my $qsf, ">>", "atari800core_eclaireXL$postfix.qsf") or die "qsf: $!";
+		print $qsf "set_instance_assignment -name OPTIMIZATION_TECHNIQUE AREA -to \"$_\"\n" foreach (@{$variants{$variant}->{"area"}});
+		close($qsf);
+		delete $variants{$variant}->{"area"};
+	}
 
 	foreach my $key (sort keys %{$variants{$variant}})
 	{

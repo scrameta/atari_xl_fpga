@@ -555,4 +555,7 @@ set_instance_assignment -name SLEW_RATE 0 -to USB2DP
 #set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to SD_DAT2
 #set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to SD_DAT1
 
-
+# The clock buffers of CLK_SDRAM (clkctrl1) and DRAM_CLK (clkctrl2). On other sides of the FPGA their skew changes by up to
+# 1.2ns, and the SDRAM pins miss their setup time
+set_location_assignment CLKCTRL_G0 -to "clkctrl:clkctrl1|clkctrl_altclkctrl_0:altclkctrl_0|clkctrl_altclkctrl_0_sub:clkctrl_altclkctrl_0_sub_component|sd1"
+set_location_assignment CLKCTRL_G15 -to "clkctrl:clkctrl2|clkctrl_altclkctrl_0:altclkctrl_0|clkctrl_altclkctrl_0_sub:clkctrl_altclkctrl_0_sub_component|sd1"
