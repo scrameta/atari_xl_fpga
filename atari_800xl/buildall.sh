@@ -1,7 +1,7 @@
 #!/bin/bash
 
-# ./buildall.sh [cores built at the same time, over all boards, default 3]
-JOBS=${1:-3}
+# ./buildall.sh [cores built at the same time, over all boards, default 6]
+JOBS=${1:-6}
 if ! [[ $JOBS =~ ^[1-9][0-9]*$ ]]; then
    echo "Usage: $0 [jobs]"
    exit 1
@@ -9,9 +9,9 @@ fi
 
 cd "$(dirname "$0")" || exit 1
 
-ORIGPATH=${PATH}
+BASEPATH=/bin:/usr/bin
 QUARTUS13=/home/markw/altera/13.0sp1/quartus/bin
-QUARTUS20=/home/markw/intelFPGA_lite/20.1/quartus/bin:/home/markw/intelFPGA_lite/20.1/quartus/sopc_builder/bin/
+QUARTUS25=/home/markw/intelFPGA_lite/25.1std/quartus/bin:/home/markw/intelFPGA_lite/25.1std/quartus/sopc_builder/bin/
 
 function maxjobs {
    while [ `jobs -r | wc -l` -ge $JOBS ]
@@ -32,12 +32,12 @@ function build {
 
 # The biggest cores go first, so that no long build is left to run alone at the end
 
-export PATH=${ORIGPATH}:${QUARTUS20}
+export PATH=${BASEPATH}:${QUARTUS25}
 build eclaireXL_ITX
 build chameleon2
 #maxjobs; (cd sockit && ./build.sh) &
 
-export PATH=${ORIGPATH}:${QUARTUS13}
+export PATH=${BASEPATH}:${QUARTUS13}
 #build de1
 build chameleon
 #maxjobs; (cd replay && ./build.sh > build.log 2> build.err) &
