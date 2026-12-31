@@ -22,6 +22,7 @@ ENTITY atari800core_eclaireXL IS
 		-- For initial port may help to have no
 		internal_rom : integer := 1;  -- if 0 expects it in sdram,is 1:16k os+basic, is 2:... TODO
 		internal_ram : integer := 16384;  -- at start of memory map
+		small_pll_reconfig : integer := 1; -- 0:altera_pll_reconfig, 1:pll_reconfig_small, which does the same in a tenth of the logic
 		sid : integer := 0;
 		sid_mono : integer := 0; -- 1:with sid, just one of the two
 		quad : integer := 0; -- the rest of PokeyMAX, see atari800core
@@ -921,6 +922,19 @@ begin
 			
 end process;
 
+pll_reconfig_small_on : if small_pll_reconfig=1 generate
+pll_acore_reconfig_small : entity work.pll_reconfig_small
+port map (
+	CLK               => CLOCK_50,
+	WRITE_ENABLE      => pll_write_acore,
+	ADDR              => pll_fifo_data(35 downto 32), -- the firmware only uses 2 to 9
+	DATA              => pll_fifo_data(31 downto 0),
+	RECONFIG_TO_PLL   => pll_acore_reconfig_to_pll,
+	RECONFIG_FROM_PLL => pll_acore_reconfig_from_pll
+);
+end generate pll_reconfig_small_on;
+
+pll_reconfig_small_off : if small_pll_reconfig=0 generate
 pll_acore_reconfig_inst : pll_acore_reconfig
 port map (
 	mgmt_clk          => CLOCK_50,
@@ -934,6 +948,7 @@ port map (
 	reconfig_to_pll   => pll_acore_reconfig_to_pll,
 	reconfig_from_pll => pll_acore_reconfig_from_pll
 );
+end generate pll_reconfig_small_off;
 
 pll_hdmi_inst : pll_hdmi
 PORT MAP(refclk => GCLOCK_50,

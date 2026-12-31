@@ -64,6 +64,8 @@ set_global_assignment -name QIP_FILE zpu_rom.qip
 set_global_assignment -name QIP_FILE pll_hdmi.qip
 set_global_assignment -name QIP_FILE pll_acore.qip
 set_global_assignment -name QIP_FILE pll_acore_reconfig.qip
+set_global_assignment -name VHDL_FILE pll_reconfig_small.vhd
+set_global_assignment -name VERILOG_FILE pll_reconfig_luts.v
 set_global_assignment -name QIP_FILE pll_usb.qip
 set_global_assignment -name QIP_FILE altddio_out1.qip
 set_global_assignment -name QIP_FILE pll_fifo.qip

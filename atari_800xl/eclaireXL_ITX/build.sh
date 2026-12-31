@@ -24,6 +24,8 @@ my $area = ["atari800core:atari800|pokeymax_atari:pokeymax1", "zpucore:zpu|zpu_c
 #registers: parts whose short shift registers are to stay registers, instead of a block RAM each
 my $registers = ["atari800core:atari800|pokeymax_atari:pokeymax1|pokeymax_core:core", "atari800core:atari800|gtia:gtia1"];
 
+#small_pll_reconfig: all boards use pll_reconfig_small. Set it to 0 in a variant for Altera's altera_pll_reconfig instead
+
 my %variants = 
 (
 	"A2EBAv3rom" =>
@@ -63,8 +65,8 @@ my %variants =
 		"internal_rom" => 1,
 		"fpga" => "5CEBA2F23C8",
 		"postfix" => "v1",
-		"sid" => 1, # the SIO FIFO and a SID, or the PSGs and samples: there is no room for all
-		"sid_mono" => 1, # nor for the second SID
+		"sid" => 1, # the SIO FIFO and the SIDs, or the PSGs and samples: there is no room for all
+		"sid_mono" => 0, # 1 leaves out the second SID, if this does not fit
 		"psg" => 0,
 		"copper" => 0,
 		"sample" => 0,
