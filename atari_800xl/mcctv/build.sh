@@ -1,7 +1,14 @@
 #!/usr/bin/perl -w
 use strict;
 
+# ./build.sh ALL|LIST|variant [variants built at the same time, default 3]
+# LIST only prints the variants, for ../buildall.sh
 my $wanted_variant = shift @ARGV;
+my $jobs = shift @ARGV;
+$jobs = 3 if (not defined $jobs);
+die "Usage: $0 ALL|LIST|variant [jobs]\n" unless ($jobs =~ /^[1-9][0-9]*$/);
+$| = 1;
+my $running = 0;
 
 my $name="mcctv";
 
@@ -19,6 +26,12 @@ my %variants =
 	}
 );
 
+if (defined $wanted_variant and $wanted_variant eq "LIST")
+{
+	print "$_\n" foreach (sort keys %variants);
+	exit 0;
+}
+
 if (not defined $wanted_variant or (not exists $variants{$wanted_variant} and $wanted_variant ne "ALL"))
 {
 	die "Provide variant of ALL or ".join ",",sort keys %variants;
@@ -27,6 +40,14 @@ if (not defined $wanted_variant or (not exists $variants{$wanted_variant} and $w
 foreach my $variant (sort keys %variants)
 {
 	next if ($wanted_variant ne $variant and $wanted_variant ne "ALL");
+
+	# Wait for a free slot
+	if ($running >= $jobs)
+	{
+		wait();
+		$running--;
+	}
+
 	print "Building $variant of $name\n";
 
 	my $dir = "build_$variant";
@@ -61,6 +82,15 @@ foreach my $variant (sort keys %variants)
 	`cp ../common/rtl/components/usbhostslave/trunk/RTL/*/*.v ./$dir/common/components/usbhostslave`;
 	`cp ../common/rtl/zpu/* ./$dir/common/zpu`;
 
+	# From here on everything is in $dir, so it can run beside the other variants
+	my $pid = fork();
+	die "fork failed: $!" if (not defined $pid);
+	if ($pid)
+	{
+		$running++;
+		next;
+	}
+
 	chdir $dir;
 	`../makeqsf ../atari800core.qsf ./svideo ./common/a8core ./common/pokeymax ./common/pokeymax/*/ ./common/components ./common/zpu ./common/components/usbhostslave`;
 
@@ -91,8 +121,15 @@ foreach my $variant (sort keys %variants)
 	print "Running $cmd\n";
 	`$cmd`;
 	
-	chdir "..";
+	my $status = `grep -h "Flow Status" output_files/*.flow.rpt 2> /dev/null`;
+	$status =~ s/^[;\s]*Flow Status\s*;\s*//;
+	$status =~ s/[;\s]*$//;
+	$status = "no flow report, see build.log" if ($status eq "");
+	print "Done $variant of $name: $status\n";
+	exit 0;
 }
+
+while (wait() != -1) {}
 
 
 #--for the MCC216 S-Video
