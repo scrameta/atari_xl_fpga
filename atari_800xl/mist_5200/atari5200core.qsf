@@ -377,6 +377,7 @@ set_global_assignment -name VHDL_FILE ../common/rtl/pokeymax/ext_clock_enable.vh
 set_global_assignment -name VHDL_FILE ../common/rtl/pokeymax/mixer.vhdl
 set_global_assignment -name VHDL_FILE ../common/rtl/pokeymax/pokeymax_core.vhdl
 set_global_assignment -name VHDL_FILE ../common/rtl/pokeymax/tables.vhdl
+set_global_assignment -name VHDL_FILE ../common/rtl/pokeymax/version.vhdl
 set_global_assignment -name VHDL_FILE ../common/rtl/pokeymax/AMY/amy1.vhd
 set_global_assignment -name VHDL_FILE ../common/rtl/pokeymax/AMY/amy1_command_unit.vhd
 set_global_assignment -name VHDL_FILE ../common/rtl/pokeymax/AMY/amy1_core.vhd
