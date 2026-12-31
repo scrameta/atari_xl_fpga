@@ -697,7 +697,7 @@ void render(unsigned long * flash1, unsigned long * flash2, unsigned char mode, 
 	    clrscr();
 	    //textcolor(0xa);
 	    chline(40);
-	    cprintf(PRODUCT " config v1.10 ");
+	    cprintf(PRODUCT " config v1.7 ");
             cprintf(" Core:");
             for (i=0;i!=8;++i)
             {
@@ -750,10 +750,8 @@ void render(unsigned long * flash1, unsigned long * flash2, unsigned char mode, 
 #else
     cprintf("Pokey:%d sid:%d psg:%d ",pokeys,(val&4)==4 ? 2 : 0,(val&8)==8 ? 2 : 0);
 #endif
-    if (has_amy())
-	    cprintf("amy:%d covox:%d smp:%d",(allowed&32)==32 ? 1 : 0,(val&16)==16 ? 1 : 0,(val&32)==32 ? 1 : 0); // 39 columns
-    else
-	    cprintf("covox:%d sample:%d",(val&16)==16 ? 1 : 0,(val&32)==32 ? 1 : 0);
+    // like the others, amy is 0 when the core has none
+    cprintf("amy:%d covox:%d smp:%d",(has_amy() && (allowed&32)==32) ? 1 : 0,(val&16)==16 ? 1 : 0,(val&32)==32 ? 1 : 0); // 39 columns
 
     if (line>=254)
     {
