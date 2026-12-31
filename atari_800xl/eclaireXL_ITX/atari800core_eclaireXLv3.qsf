@@ -168,8 +168,8 @@ set_instance_assignment -name CURRENT_STRENGTH_NEW "4MA" -to VGA_B[5]
 set_instance_assignment -name CURRENT_STRENGTH_NEW "4MA" -to VGA_B[6]
 set_instance_assignment -name CURRENT_STRENGTH_NEW "4MA" -to VGA_B[7]
 
-set_location_assignment PIN_C13 -to AUDIO_RIGHT
-set_location_assignment PIN_F13 -to AUDIO_LEFT
+set_location_assignment PIN_C13 -to AUDIO_LEFT
+set_location_assignment PIN_F13 -to AUDIO_RIGHT
 
 set_location_assignment PIN_G13 -to USB1DP
 set_location_assignment PIN_A14 -to USB1DM
