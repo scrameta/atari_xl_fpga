@@ -16,10 +16,31 @@ my $name="eclaireXL";
 #Added like this to the generated qsf
 #set_parameter -name TV 1
 
-#PokeyMAX: sid, quad, psg, sample, copper, amy, sio_fifo and audio_routing are the options of the common atari800core
+#PokeyMAX: sid, sid_mono, quad, psg, sample, copper, amy, sio_fifo and audio_routing are the options of the common atari800core
 
 #area: parts that Quartus is to make small rather than fast
 my $area = ["atari800core:atari800|pokeymax_atari:pokeymax1", "zpucore:zpu|zpu_config_regs:config_regs"];
+
+#registers: parts whose short shift registers are to stay registers, instead of a block RAM each
+my $registers = ["atari800core:atari800|pokeymax_atari:pokeymax1|pokeymax_core:core", "atari800core:atari800|gtia:gtia1"];
+
+#proto has the board of v1 one level down
+my $proto_area = [map { "atari800core_eclaireXL:newboard|$_" } @$area];
+my $proto_registers = [map { "atari800core_eclaireXL:newboard|$_" } @$registers];
+
+#a2_options: PokeyMAX on the A2 boards. There is no room for the samples and copper as well
+my @a2_options =
+(
+	"sid" => 1,
+	"sid_mono" => 0, # 1 leaves out the second SID, if it does not fit
+	"psg" => 1,
+	"copper" => 0,
+	"sample" => 0,
+	"sio_fifo" => 1,
+	"save_logic" => 1
+);
+
+#small_pll_reconfig: all boards use pll_reconfig_small. Set it to 0 in a variant for Altera's altera_pll_reconfig instead
 
 my %variants = 
 (
@@ -30,11 +51,9 @@ my %variants =
 		"fpga" => "5CEBA2F23C8",
 		"postfix" => "v3",
 		"convert" => "v3a",
-		"sid" => 0,
-		"psg" => 1,
-		"sample" => 1,
-		"save_logic" => 1,
+		@a2_options,
 		"area" => $area,
+		"registers" => $registers,
 		"new_sdram" => 0 # nearly full, and some have an AS4C16M16S: the pin constraints for the new one do not cover its 2.0ns hold
 	},
 	"A4EBAv3rom" =>
@@ -60,11 +79,9 @@ my %variants =
 		"internal_rom" => 1,
 		"fpga" => "5CEBA2F23C8",
 		"postfix" => "v1",
-		"sid" => 0,
-		"psg" => 1,
-		"sample" => 1,
-		"save_logic" => 1,
-		"area" => $area
+		@a2_options,
+		"area" => $area,
+		"registers" => $registers
 	},
 	"A4EBArom" =>
 	{
@@ -87,7 +104,9 @@ my %variants =
 		"internal_rom" => 1,
 		"fpga" => "5CEBA2F23C8",
 		"postfix" => "proto",
-		"sid" => 0
+		@a2_options,
+		"area" => $proto_area,
+		"registers" => $proto_registers
 	},
 #	"A2EBAproto" =>
 #	{
@@ -231,6 +250,14 @@ foreach my $variant (sort keys %variants)
 		print $qsf "set_instance_assignment -name OPTIMIZATION_TECHNIQUE AREA -to \"$_\"\n" foreach (@{$variants{$variant}->{"area"}});
 		close($qsf);
 		delete $variants{$variant}->{"area"};
+	}
+
+	if (exists $variants{$variant}->{"registers"})
+	{
+		open(my $qsf, ">>", "atari800core_eclaireXL$postfix.qsf") or die "qsf: $!";
+		print $qsf "set_instance_assignment -name AUTO_SHIFT_REGISTER_RECOGNITION OFF -to \"$_\"\n" foreach (@{$variants{$variant}->{"registers"}});
+		close($qsf);
+		delete $variants{$variant}->{"registers"};
 	}
 
 	foreach my $key (sort keys %{$variants{$variant}})

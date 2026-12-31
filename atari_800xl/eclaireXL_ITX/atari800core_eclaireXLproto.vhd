@@ -18,7 +18,15 @@ ENTITY atari800core_eclaireXLproto IS
 	(
 		hdmiOnGPIO : integer := 0;
 		internal_rom : integer := 1;  -- if 0 expects it in sdram,is 1:16k os+basic, is 2:... TODO
-		internal_ram : integer := 16384  -- at start of memory map
+		internal_ram : integer := 16384;  -- at start of memory map
+		small_pll_reconfig : integer := 1; -- this and the rest: see atari800core_eclaireXLv1
+		sid : integer := 0;
+		sid_mono : integer := 0;
+		psg : integer := 0;
+		sample : integer := 0;
+		copper : integer := 0;
+		sio_fifo : integer := 0;
+		save_logic : integer := 0
 	);
 	PORT
 	(
@@ -101,6 +109,14 @@ BEGIN
 	(
 		internal_rom => internal_rom,
 		internal_ram => internal_ram,
+		small_pll_reconfig => small_pll_reconfig,
+		sid => sid,
+		sid_mono => sid_mono,
+		psg => psg,
+		sample => sample,
+		copper => copper,
+		sio_fifo => sio_fifo,
+		save_logic => save_logic,
 		enable_ps2 => 1
 	)
 	PORT MAP
