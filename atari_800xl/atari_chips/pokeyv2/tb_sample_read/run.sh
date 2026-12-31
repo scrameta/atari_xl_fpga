@@ -27,7 +27,7 @@ done
 ghdl -a -Wno-hide -Wno-binding $O $C/pokeymax/common_functions.vhdl $C/pokeymax/bus_arbiter.vhdl $C/pokeymax/address_decode.vhdl $C/pokeymax/config_regs.vhdl $C/pokeymax/config_flash.vhdl \
    $C/pokeymax/ext_clock_enable.vhdl $C/pokeymax/audio_capture.vhdl audio_dacs.vhdl spdif_output.vhdl adc_input.vhdl sio_audio.vhdl keyboard_input.vhdl \
    $C/pokeymax/pokey/audio_mix.vhdl $C/pokeymax/PSG/pair.vhdl $C/pokeymax/SID/pair.vhdl sample/ram.vhdl $C/pokeymax/pokeymax_core.vhdl pokeymax.vhd tb_sample_read/tb_sample_read.vhd
-python3 copper_tools/copasm.py tb_sample_read/background.cop -o $W/background.bin > /dev/null
+python3 $C/pokeymax/sample/copper_tools/copasm.py tb_sample_read/background.cop -o $W/background.bin > /dev/null
 od -An -v -tu1 -w1 $W/background.bin > $W/background.txt
 cd $W
 # the parts side by side, about a minute; PARTS picks some of them

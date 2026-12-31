@@ -13,7 +13,7 @@ that the bench sees them."""
 import sys, os, argparse, subprocess, collections, concurrent.futures
 H = os.path.dirname(os.path.abspath(__file__)); AMYCONV = os.path.join(H, '..')
 sys.path.insert(0, H); sys.path.insert(1, os.path.join(AMYCONV, 'tools'))
-sys.path.insert(2, os.path.join(AMYCONV, '..', '..', '..', 'copper_tools'))
+sys.path.insert(2, os.path.join(AMYCONV, '..', '..', '..', '..', '..', 'common/rtl/pokeymax/sample/copper_tools'))
 CLK = 57.344                # MHz, the core
 PHI = 1.773447              # MHz, the 6502 (PAL)
 FRAME = 20000               # us

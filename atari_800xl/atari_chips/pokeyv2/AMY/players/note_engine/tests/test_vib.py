@@ -4,7 +4,7 @@ retriggers, or of its ceiling's decay after a note off, adds its own AMY command
 write. No tune of the players has both vibrato and retriggers, so their checks don't cover this."""
 import sys, os
 ENGINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
-sys.path.insert(0, os.path.join(ENGINE, 'tools')); sys.path.insert(0, os.path.join(ENGINE, '..', '..', '..', 'copper_tools'))
+sys.path.insert(0, os.path.join(ENGINE, 'tools')); sys.path.insert(0, os.path.join(ENGINE, '..', '..', '..', '..', '..', 'common/rtl/pokeymax/sample/copper_tools'))
 from copper import Model
 from amycop import CopperAmy
 

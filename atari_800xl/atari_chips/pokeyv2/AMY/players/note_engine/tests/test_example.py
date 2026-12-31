@@ -2,7 +2,7 @@
 """test_example.py - the note engine assembles by hand with the example instruments."""
 import sys, os
 ENGINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
-sys.path.insert(0, os.path.join(ENGINE, '..', '..', '..', 'copper_tools'))
+sys.path.insert(0, os.path.join(ENGINE, '..', '..', '..', '..', '..', 'common/rtl/pokeymax/sample/copper_tools'))
 from copasm import assemble
 
 
