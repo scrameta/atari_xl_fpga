@@ -20,6 +20,7 @@ static const int screen_address = 3136;
 
 // PokeyMAX's two settings words, which pokeycfg's Store writes too. Both 0: the defaults
 #define zpu_pokeymax_settings ((int volatile *)(22*4+zpu_regbase))
+#define POKEYMAX_FIFO_OFF (1<<6) // in the first of them
 
 // write to pause for some us
 #define zpu_pause ((int volatile *)(8*4+zpu_regbase))
