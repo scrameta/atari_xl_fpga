@@ -53,7 +53,7 @@ foreach my $variant (sort keys %variants)
 	`cp ../common/rtl/components/usbhostslave/trunk/RTL/*/*.v ./$dir/common/components/usbhostslave`;
 	`cp ../common/rtl/a8core/* ./$dir/common/a8core`;
 	`cp -r ../common/rtl/pokeymax ./$dir/common`;
-	`rm -r ./$dir/common/pokeymax/tb_* ./$dir/common/pokeymax/SID/investigation ./$dir/common/pokeymax/AMY/amy1_core_flat.vhd ./$dir/common/pokeymax/AMY/amy1_dpram_sim.vhd`;
+	`rm -r ./$dir/common/pokeymax/tb_* ./$dir/common/pokeymax/SID/investigation ./$dir/common/pokeymax/AMY/core_development ./$dir/common/pokeymax/AMY/amy1_core_flat.vhd ./$dir/common/pokeymax/AMY/amy1_dpram_sim.vhd`;
 	`cp -r ../common/rtl/components/* ./$dir/common/components`;
 	`mv ./$dir/common/components/*cycloneV/* ./$dir/common/components/`;
 	`cp ../common/rtl/zpu/* ./$dir/common/zpu`;

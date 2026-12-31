@@ -64,7 +64,12 @@ flowchart LR
 ## Files
 
 The VHDL is part of the shared PokeyMAX core, in the submodule: `atari_800xl/common/rtl/pokeymax/AMY`
-(`vhdl/` below). The documents and the players are here.
+(`vhdl/` below). The players are here, in `players/`. The documents are in the submodule too:
+
+- the [Rev C specification](https://github.com/scrameta/atari_xl_fpga_common/blob/main/doc/pokeymax/amy/AMY_REV_C_SPECIFICATION.md) and Atari's
+  [original documents](https://github.com/scrameta/atari_xl_fpga_common/tree/main/doc/pokeymax/amy/original_as_markdown), in `common/doc/pokeymax/amy`;
+- the [core development package](https://github.com/scrameta/atari_xl_fpga_common/tree/main/rtl/pokeymax/AMY/core_development/AMY_RevC_VHDL93), in `common/rtl/pokeymax/AMY/core_development`,
+  with the other files and folders in this table.
 
 | file | what it is |
 |---|---|
@@ -80,12 +85,12 @@ The VHDL is part of the shared PokeyMAX core, in the submodule: `atari_800xl/com
 | `vhdl/amy1_mem_pkg.vhd` | memory types and the image layout (generated) |
 | `vhdl/amy1_dpram_altera.vhd` / `amy1_dpram_sim.vhd` | true dual-port RAM for the ROM pairs: altsyncram for Quartus / behavioural for GHDL |
 | `vhdl/tb_top.vhd`, `tb_amy1b.vhd`, `tb_engine.vhd` | testbenches: `amy1_top` at 57.344 MHz, the chip driven by a replay schedule, the engine alone |
-| `AMY1_SPEC.md` | the behavioural spec: timing, formats, every unit, quirks and decisions |
-| `INTERFACE_REVIEW.md` | the review behind the unit structure and interface, the decisions, phase B as built |
+| [`AMY1_SPEC.md`](https://github.com/scrameta/atari_xl_fpga_common/blob/main/rtl/pokeymax/AMY/core_development/AMY_RevC_VHDL93/AMY1_SPEC.md) | the behavioural spec: timing, formats, every unit, quirks and decisions |
+| [`INTERFACE_REVIEW.md`](https://github.com/scrameta/atari_xl_fpga_common/blob/main/rtl/pokeymax/AMY/core_development/AMY_RevC_VHDL93/INTERFACE_REVIEW.md) | the review behind the unit structure and interface, the decisions, phase B as built |
 | `gen/` | the generators (`silos2v.py`, `vhdlgen.py`, `stepcut.py`) and their inputs |
 | `tools/` | `mkreplay.py` (replay schedule), `timedev.py` and `pcmdev.py` (timing and audio deviation), `noisecheck.py` (noise against the bit-exact model), `logimage.py` (the image in logical order), `mkcmd.py` (command-file builder, the GENERATOR.PAS API) |
 | `docs/amy_docs_ocr.txt` | OCR text of the original AMY documents (1983 spec binder, notes), for reference |
-| `HANDOVER.md` | state of the work, decisions, contracts, how to test, open items |
+| [`HANDOVER.md`](https://github.com/scrameta/atari_xl_fpga_common/blob/main/rtl/pokeymax/AMY/core_development/AMY_RevC_VHDL93/HANDOVER.md) | state of the work, decisions, contracts, how to test, open items |
 | `test/` | command files, `run_phaseB.sh`, the phase-A reference (`phaseA_ref/`), noise and engine tests |
 | `vbi/` | a VBI music player for the Atari that drives the engine |
 
