@@ -30,6 +30,7 @@ ENTITY atari800core_eclaireXL IS
 		amy : integer := 0;
 		sio_fifo : integer := 0;
 		audio_routing : integer := 0;
+		save_logic : integer := 0; -- 1:for a nearly full FPGA, see atari800core
 		enable_ps2 : integer := 0
 	);
 	PORT
@@ -927,7 +928,7 @@ port map (
 	mgmt_read         => '0',
 	mgmt_write        => pll_write_acore,
 	mgmt_readdata     => open,
-	mgmt_address      => pll_fifo_data(37 downto 32),
+	mgmt_address      => "00" & pll_fifo_data(35 downto 32), -- the firmware only uses 2 to 9. This leaves out the logic for the rest
 	mgmt_writedata    => pll_fifo_data(31 downto 0),
 	reconfig_to_pll   => pll_acore_reconfig_to_pll,
 	reconfig_from_pll => pll_acore_reconfig_from_pll
@@ -1044,6 +1045,7 @@ atari800 : entity work.atari800core
 		sio_fifo => sio_fifo,
 		audio_routing => audio_routing,
 		pokeymax_settings_store => 1,
+		save_logic => save_logic,
 		pokeymax_board => "ECLXL "
 	)
 	PORT MAP
