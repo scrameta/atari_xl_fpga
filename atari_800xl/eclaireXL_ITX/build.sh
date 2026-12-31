@@ -16,10 +16,13 @@ my $name="eclaireXL";
 #Added like this to the generated qsf
 #set_parameter -name TV 1
 
-#PokeyMAX: sid, quad, psg, sample, copper, amy, sio_fifo and audio_routing are the options of the common atari800core
+#PokeyMAX: sid, sid_mono, quad, psg, sample, copper, amy, sio_fifo and audio_routing are the options of the common atari800core
 
 #area: parts that Quartus is to make small rather than fast
 my $area = ["atari800core:atari800|pokeymax_atari:pokeymax1", "zpucore:zpu|zpu_config_regs:config_regs"];
+
+#registers: parts whose short shift registers are to stay registers, instead of a block RAM each
+my $registers = ["atari800core:atari800|pokeymax_atari:pokeymax1|pokeymax_core:core", "atari800core:atari800|gtia:gtia1"];
 
 my %variants = 
 (
@@ -60,11 +63,15 @@ my %variants =
 		"internal_rom" => 1,
 		"fpga" => "5CEBA2F23C8",
 		"postfix" => "v1",
-		"sid" => 0,
-		"psg" => 1,
-		"sample" => 1,
+		"sid" => 1, # the SIO FIFO and a SID, or the PSGs and samples: there is no room for all
+		"sid_mono" => 1, # nor for the second SID
+		"psg" => 0,
+		"copper" => 0,
+		"sample" => 0,
+		"sio_fifo" => 1,
 		"save_logic" => 1,
-		"area" => $area
+		"area" => $area,
+		"registers" => $registers
 	},
 	"A4EBArom" =>
 	{
@@ -231,6 +238,14 @@ foreach my $variant (sort keys %variants)
 		print $qsf "set_instance_assignment -name OPTIMIZATION_TECHNIQUE AREA -to \"$_\"\n" foreach (@{$variants{$variant}->{"area"}});
 		close($qsf);
 		delete $variants{$variant}->{"area"};
+	}
+
+	if (exists $variants{$variant}->{"registers"})
+	{
+		open(my $qsf, ">>", "atari800core_eclaireXL$postfix.qsf") or die "qsf: $!";
+		print $qsf "set_instance_assignment -name AUTO_SHIFT_REGISTER_RECOGNITION OFF -to \"$_\"\n" foreach (@{$variants{$variant}->{"registers"}});
+		close($qsf);
+		delete $variants{$variant}->{"registers"};
 	}
 
 	foreach my $key (sort keys %{$variants{$variant}})

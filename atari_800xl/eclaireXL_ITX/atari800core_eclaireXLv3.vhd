@@ -25,6 +25,7 @@ ENTITY atari800core_eclaireXL IS
 		internal_rom : integer := 1;  -- if 0 expects it in sdram,is 1:16k os+basic, is 2:... TODO
 		internal_ram : integer := 16384;  -- at start of memory map
 		sid : integer := 0;
+		sid_mono : integer := 0; -- 1:with sid, just one of the two
 		quad : integer := 0; -- the rest of PokeyMAX, see atari800core
 		psg : integer := 0;
 		sample : integer := 0;
@@ -1313,6 +1314,7 @@ atari800 : entity work.atari800core
 		internal_ram => internal_ram,
 		freezer_debug => 1,
 		sid => sid,
+		sid_mono => sid_mono,
 		quad => quad,
 		psg => psg,
 		sample => sample,
