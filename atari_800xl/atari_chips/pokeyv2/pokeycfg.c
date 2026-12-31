@@ -120,7 +120,7 @@ unsigned char col2()
 unsigned char caps;
 unsigned char caps2;
 
-// The F12 menu of the Atari cores closes the config area, so open it again after each wait for the user
+// The menu of the Atari cores closes the config area, so open it again after each wait for the user
 void openConfig()
 {
 	*detect = 0x3f;
@@ -697,7 +697,7 @@ void render(unsigned long * flash1, unsigned long * flash2, unsigned char mode, 
 	    clrscr();
 	    //textcolor(0xa);
 	    chline(40);
-	    cprintf(PRODUCT " config v1.8 ");
+	    cprintf(PRODUCT " config v1.9 ");
             cprintf(" Core:");
             for (i=0;i!=8;++i)
             {
@@ -965,7 +965,7 @@ void applyConfig(unsigned long flash1, unsigned long flash2)
 }
 
 #ifndef SIDMAX
-// The Atari cores have no flash: they keep the two words until power off, and the F12 menu saves them
+// The Atari cores have no flash: they keep the two words until power off, and their menu saves them
 void storeConfig(unsigned long flash1, unsigned long flash2)
 {
     clrscr();
@@ -983,7 +983,9 @@ void storeConfig(unsigned long flash1, unsigned long flash2)
 	if (readFlash(0,0)==flash1 && readFlash(1,0)==flash2)
 	{
 		cprintf("Stored until power off\r\n");
-		cprintf("To keep it, save your profile (F12)\r\n");
+		cprintf("To keep it, save your profile in the\r\n");
+		cprintf("settings menu (EclaireXL: F11,\r\n");
+		cprintf("Tonnerre: F12)\r\n");
 	}
 	else
 		cprintf("Verify FAILED\r\n");

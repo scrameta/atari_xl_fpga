@@ -1092,6 +1092,23 @@ int option_present(int off)
 #endif
 }
 
+#ifdef POKEYMAX_SETTINGS
+// pokeycfg can store the FIFO as off too. The core only uses what it stored with the sound on PokeyMAX
+int pokeymax_fifo_off()
+{
+	return get_pokey_mode()==0 && (zpu_pokeymax_settings[0]&POKEYMAX_FIFO_OFF);
+}
+#endif
+
+int option_off(int off)
+{
+#ifdef POKEYMAX_SETTINGS
+	if (off == OPTION_FIFO_OFF && pokeymax_fifo_off())
+		return 1;
+#endif
+	return *zpu_out6&off;
+}
+
 void menuPrintOption(void * menuData, void * itemData)
 {
 	int off = (int)itemData;
@@ -1100,13 +1117,23 @@ void menuPrintOption(void * menuData, void * itemData)
 		name = "VBXE";
 	else if (off == OPTION_FIFO_OFF)
 		name = "SIO FIFO";
-	printf("%s:%s", name, !option_present(off) ? "None" : (*zpu_out6&off) ? "Off" : "On");
+	printf("%s:%s", name, !option_present(off) ? "None" : option_off(off) ? "Off" : "On");
 }
 
 void menuOption(void * menuData, struct joystick_status * joy, int off)
 {
 	if (option_present(off))
+	{
+#ifdef POKEYMAX_SETTINGS
+		if (off == OPTION_FIFO_OFF && pokeymax_fifo_off())
+		{
+			// on: neither may have it off
+			zpu_pokeymax_settings[0] &= ~POKEYMAX_FIFO_OFF;
+			*zpu_out6 |= off;
+		}
+#endif
 		*zpu_out6 ^= off;
+	}
 	after_set_reg_hook();
 }
 
