@@ -202,6 +202,10 @@ Make sure the `common/` submodule is populated first (see
 `buildall.sh` at the top level builds across boards, and `makemifall` /
 `package.pl` handle ROM/MIF generation and packaging.
 
+Variants are built in parallel, three at a time unless you give a number:
+`./buildall.sh 6` runs up to six Quartus builds over all the boards, and
+`./build.sh ALL 5` in a board folder builds up to five of its variants.
+
 > This is a large, long-lived hobby codebase migrated from SVN. Build scripts
 > assume the author's environment in places; expect to adjust paths and tool
 > versions for your setup.

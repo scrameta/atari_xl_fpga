@@ -1,7 +1,15 @@
 #!/usr/bin/perl -w
 use strict;
+use Fcntl qw(:flock);
 
+# ./build.sh ALL|LIST|variant [variants built at the same time, default 3]
+# LIST only prints the variants, for ../buildall.sh
 my $wanted_variant = shift @ARGV;
+my $jobs = shift @ARGV;
+$jobs = 3 if (not defined $jobs);
+die "Usage: $0 ALL|LIST|variant [jobs]\n" unless ($jobs =~ /^[1-9][0-9]*$/);
+$| = 1;
+my $running = 0;
 
 my $name="eclaireXL";
 
@@ -112,6 +120,12 @@ my %variants =
 #	}
 );
 
+if (defined $wanted_variant and $wanted_variant eq "LIST")
+{
+	print "$_\n" foreach (sort keys %variants);
+	exit 0;
+}
+
 if (not defined $wanted_variant or (not exists $variants{$wanted_variant} and $wanted_variant ne "ALL"))
 {
 	die "Provide variant of ALL or ".join ",",sort keys %variants;
@@ -120,7 +134,19 @@ if (not defined $wanted_variant or (not exists $variants{$wanted_variant} and $w
 foreach my $variant (sort keys %variants)
 {
 	next if ($wanted_variant ne $variant and $wanted_variant ne "ALL");
+
+	# Wait for a free slot
+	if ($running >= $jobs)
+	{
+		wait();
+		$running--;
+	}
+
 	print "Building $variant of $name\n";
+
+	# The makemif files are shared: wait for any other build.sh that is preparing its files here
+	open(my $lock, ">", "build.lock") or die "build.lock: $!";
+	flock($lock, LOCK_EX) or die "build.lock: $!";
 
 	my $postfix = $variants{$variant}->{"postfix"};
 	delete $variants{$variant}->{"postfix"};
@@ -173,6 +199,17 @@ foreach my $variant (sort keys %variants)
  	`cp -r ./sfl/synthesis/* ./$dir/`;
 	`cp zpu_rom$postfix.mif build_$variant/zpu_rom.mif`;
 
+	flock($lock, LOCK_UN);
+
+	# From here on everything is in $dir, so it can run beside the other variants
+	my $pid = fork();
+	die "fork failed: $!" if (not defined $pid);
+	if ($pid)
+	{
+		$running++;
+		next;
+	}
+
 	chdir $dir;
 
 	my $fpga = $variants{$variant}->{"fpga"};
@@ -195,6 +232,13 @@ foreach my $variant (sort keys %variants)
 		`quartus_cpf --convert ../convertprotosmall.cof`;
 	}
 	
-	chdir "..";
+	my $status = `grep -h "Flow Status" output_files/*.flow.rpt 2> /dev/null`;
+	$status =~ s/^[;\s]*Flow Status\s*;\s*//;
+	$status =~ s/[;\s]*$//;
+	$status = "no flow report, see build.log" if ($status eq "");
+	print "Done $variant of $name: $status\n";
+	exit 0;
 }
+
+while (wait() != -1) {}
 

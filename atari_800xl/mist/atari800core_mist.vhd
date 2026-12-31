@@ -629,7 +629,7 @@ BEGIN
 		amy => amy,
 		audio_routing => audio_routing,
 		sample_ram_port => new_sdram*sample,
-		pokeymax_version => "MIST    "
+		pokeymax_board => "MIST  "
 	)
 	PORT MAP
 	(
