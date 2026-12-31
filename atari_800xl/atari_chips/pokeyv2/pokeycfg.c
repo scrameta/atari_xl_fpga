@@ -697,7 +697,7 @@ void render(unsigned long * flash1, unsigned long * flash2, unsigned char mode, 
 	    clrscr();
 	    //textcolor(0xa);
 	    chline(40);
-	    cprintf(PRODUCT " config v1.9 ");
+	    cprintf(PRODUCT " config v1.10 ");
             cprintf(" Core:");
             for (i=0;i!=8;++i)
             {
@@ -984,8 +984,7 @@ void storeConfig(unsigned long flash1, unsigned long flash2)
 	{
 		cprintf("Stored until power off\r\n");
 		cprintf("To keep it, save your profile in the\r\n");
-		cprintf("settings menu (EclaireXL: F11,\r\n");
-		cprintf("Tonnerre: F12)\r\n");
+		cprintf("settings menu (F11)\r\n");
 	}
 	else
 		cprintf("Verify FAILED\r\n");

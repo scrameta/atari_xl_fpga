@@ -16,16 +16,16 @@ Replay: Copy atari800.bin and replay.ini to the root. No drive emulation yet, us
 DE1: SW9: sdram only/sram then sdram, SD8: PAL/NTSC. Roms in atari800/rom and atari800/user. NB: RS232/GPIO SIO not connected yet
 MIST: Roms in atari800/rom and atari800/user. New firmware (as of June 20th) needed.
 MIST: Without keyboard its possible to use it! If you can remember these...
-MIST: mist button0=F11, mist button0+fire=F12, mist button0+stick=reboot
+MIST: F11=cold start and remove the disks, F12=the menu, which is the MIST's own. The core does not use mist button0
 MIST: mist button1=option, mist button1+fire=start, mist button1+stick=select
 CHAMELEON: Roms in atari800/rom and atari800/user.
 CHAMELEON: freeze button: toggle scanlines
-CHAMELEON: CDTV remote: mouse:joy1,joy:joy2!,power:reboot,stop,reset,rew:start,play:select,ff:option,genlock:choose/boot(aka f11),cd/tv:settings(aka f12)
+CHAMELEON: CDTV remote: mouse:joy1,joy:joy2!,power:reboot,stop,reset,rew:start,play:select,ff:option,genlock:settings(aka f11),cd/tv:drives and cartridge(aka f12)
 CHAMELEON: C64 keyboard matches Atari layout where possible:
 CHAMELEON: (ESC)1234567890<>(CAPS)(HELP)(DELETE)
 CHAMELEON: (CONTROL)QWERTYUIOP-=(TAB)
 CHAMELEON: (BREAK)(SHIFT LOCK)ASDFGHJKL;+*(RETURN)
-CHAMELEON: (INV)(SHIFT)ZXCVBNM,./(SHIFT)(F11/disk and boot)(F12/settings)
+CHAMELEON: (INV)(SHIFT)ZXCVBNM,./(SHIFT)(F11/settings)(F12/drives and cartridge)
 CHAMELEON: F1/F2=START,F3/F4=SELECT,F5/F6=OPTION,F7/F8=RESET(F9),CONTROL+F7/F8=COLD START(F10)
 MCC216: As below... Official releases will lag but be better tested. This is a beta.
 MCCTV: Special/console keys (joystick 1):
@@ -48,17 +48,7 @@ F7  - Select
 F8  - Option
 F9  - Reset
 F10 - Cold start (clear base 64KB RAM and reset) 
-F11 - Select drive 1 and cold start
-	Use joystick to make selection in menu
-		Left - up several lines
-		Right - down several lines
-		Up - up 1 line
-		Down - down 1 line
-		Fire - select
-	Remember many titles require holding 'option'
-	Select "DIR .." to go up a directory
-	Select "DIR xxx" to go down a directory
-F12 - System settings menu
+F11 - System settings menu
 	Use joystick to make selection
 	Turbo - system speed
 		Left/right to select
@@ -79,6 +69,7 @@ F12 - System settings menu
 	ROM
 		Right/fire: File selector
 		Select a different system OS ROM - can by 16KB or 10KB
+F12 - Drives and cartridge menu
 	Drive
 		Left: Remove disk
 		Right: File selector
@@ -87,6 +78,15 @@ F12 - System settings menu
 		Left: Remove cart
 		Right: File selector
 		Fire: Put this cart in
+	In the file selector, use joystick to make selection
+		Left - up several lines
+		Right - down several lines
+		Up - up 1 line
+		Down - down 1 line
+		Fire - select
+	Remember many titles require holding 'option'
+	Select "DIR .." to go up a directory
+	Select "DIR xxx" to go down a directory
 
 System ROM:
 	Loaded from /System/rom/atari800/atarixl.rom
