@@ -75,6 +75,7 @@ Everything lives under `atari_800xl/`.
 | *(one folder per board)* | Per-board top level, pin constraints, PLLs and build scripts — see [below](#supported-boards). |
 | `firmware_*` | ZPU firmware builds (see [Firmware](#firmware)). |
 | `VERSION` | Core version string. |
+| `romgen/` | OS, BASIC and freezer ROMs, and `makeroms`, which makes the images the boards load. |
 | `buildall.sh`, `package.pl`, `makemifall` | Top-level build / packaging helpers. |
 
 ## The core
@@ -205,6 +206,12 @@ Make sure the `common/` submodule is populated first (see
 Variants are built in parallel, three at a time unless you give a number:
 `./buildall.sh 6` runs up to six Quartus builds over all the boards, and
 `./build.sh ALL 5` in a board folder builds up to five of its variants.
+
+`romgen/makeroms` makes the settings, BASIC, OS and freezer images from the ROMs
+beside it: the `.hex` files for the EclaireXL and Vampire, `sdflash.bin` for the
+MCC216 and MCCTV (it goes in `/system/rom/atari800` on the SD card) and
+`chameleon.bin` for the Chameleons. The images are in git, so it only needs to run
+after changing a ROM or `makesettings.c`. `romgen/makeroms LIST` prints the boards.
 
 > This is a large, long-lived hobby codebase migrated from SVN. Build scripts
 > assume the author's environment in places; expect to adjust paths and tool

@@ -1,0 +1,125 @@
+#!/bin/bash
+
+# Makes the settings, BASIC, OS and freezer images that the boards load at power on
+# ./makeroms [ALL|LIST|board...]
+#
+# All boards have the same 256KB layout, from the board's base address:
+# 0x00000: settings (4x8KB)
+# 0x08000: basic rom (4x8KB)
+# 0x10000: os rom (4x16KB)
+# 0x20000: freezer rom (64KB)
+# 0x30000: unused (64KB)
+
+# One of each per profile. The settings of profile 4 are for a 400/800
+BASIC=(ataribas.rom altirra/atbasic.rom ataribas.rom ataribas.rom)
+OS=(xlhias.rom altirra/altirraos-xl.rom xlorig.rom osborig.rom)
+FREEZER=freezer.rom
+
+# board: output, base address, video settings (from ../firmware_eclairexl/makesettings.c)
+# output hex: settings1-4, basic, os and freezer.hex, for the .cof files. Otherwise one image file, zero up to the base
+# On the MCCs sdflash.bin goes to /system/rom/atari800 on the SD card
+BOARDS="
+eclaireXL_ITX            hex            0x200000  PAL_VGA
+vampire_v4sa_atari800xl  hex            0x400000  PAL_HDMI
+mcc216                   sdflash.bin    0x000000  NTSC_VGA_NCS
+mcctv                    sdflash.bin    0x000000  NTSC_VGA_NCS
+chameleon                chameleon.bin  0x040000  NTSC_VGA_NCS
+chameleon2               chameleon.bin  0x040000  NTSC_VGA_NCS
+"
+# Not part of ALL: writes the same files as eclaireXL_ITX, for a 2MB flash (convertprotosmall.cof)
+SMALL="eclaireXL_ITX            hex            0x180000  PAL_VGA"
+
+set -e -o pipefail
+cd "$(dirname "$0")"
+
+function fail {
+   echo "$0: $*" >&2
+   exit 1
+}
+
+# pad <file> <size>: the file at the end of a zero filled slot
+function pad {
+   [ -f "$1" ] || fail "$1 is missing"
+   local len
+   len=$(stat -c %s "$1")
+   [ $len -gt 0 ] && [ $len -le $2 ] || fail "$1 has $len bytes, expected at most $2"
+   head -c $(($2 - len)) /dev/zero
+   cat "$1"
+}
+
+# put <file> <image> <offset>
+function put {
+   dd if="$1" of="$2" bs=4096 seek=$(($3 / 4096)) conv=notrunc status=none
+}
+
+function tohex {
+   objcopy --change-addresses $3 -I binary -O ihex "$1" "$2"
+}
+
+function make_board {
+   local dir=$1 output=$2 base=$(($3)) video=$4 i
+   local settings=(576kcompy_$video 576kcompy_$video 576kcompy_$video 48k800_$video)
+
+   for i in 0 1 2 3
+   do
+      [ -f $TMP/${settings[i]} ] || fail "makesettings.c does not make ${settings[i]}"
+   done
+
+   if [ $output = hex ]
+   then
+      for i in 0 1 2 3
+      do
+         tohex $TMP/${settings[i]} ../$dir/settings$((i+1)).hex $((base + i*0x2000))
+      done
+      tohex $TMP/basic.rom ../$dir/basic.hex $((base + 0x8000))
+      tohex $TMP/os.rom ../$dir/os.hex $((base + 0x10000))
+      tohex $FREEZER ../$dir/freezer.hex $((base + 0x20000))
+   else
+      rm -f $TMP/image
+      truncate -s $((base + 0x40000)) $TMP/image
+      for i in 0 1 2 3
+      do
+         put $TMP/${settings[i]} $TMP/image $((base + i*0x2000))
+      done
+      put $TMP/basic.rom $TMP/image $((base + 0x8000))
+      put $TMP/os.rom $TMP/image $((base + 0x10000))
+      put $FREEZER $TMP/image $((base + 0x20000))
+      cp $TMP/image ../$dir/$output
+   fi
+   echo "Made $output for $dir"
+}
+
+ALL=$(awk 'NF {print $1}' <<< "$BOARDS")
+[ $# -gt 0 ] || set -- ALL
+if [ "$1" = LIST ]
+then
+   echo "$ALL"
+   echo eclaireXL_ITX_small
+   exit 0
+fi
+[ "$1" != ALL ] || set -- $ALL
+
+for board in "$@"
+do
+   [ $board = eclaireXL_ITX_small ] || grep -qx -- "$board" <<< "$ALL" || fail "no board $board, use ALL, LIST or:" $ALL eclaireXL_ITX_small
+done
+
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+
+gcc -w ../firmware_eclairexl/makesettings.c -o $TMP/makesettings
+(cd $TMP && ./makesettings)
+
+for rom in "${BASIC[@]}"; do pad $rom 8192; done > $TMP/basic.rom
+for rom in "${OS[@]}"; do pad $rom 16384; done > $TMP/os.rom
+[ "$(stat -c %s $FREEZER)" = 65536 ] || fail "$FREEZER is not 65536 bytes"
+
+for board in "$@"
+do
+   if [ $board = eclaireXL_ITX_small ]
+   then
+      make_board $SMALL
+   else
+      make_board $(awk -v b=$board '$1 == b' <<< "$BOARDS")
+   fi
+done

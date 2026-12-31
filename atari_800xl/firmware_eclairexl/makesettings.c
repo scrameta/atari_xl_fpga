@@ -97,6 +97,10 @@ int main(void)
 	settings[1] = VIDEO_VGA | pal | csync;
 	save("48k800_PAL_VGA");
 
+	settings[0] = atari800|mem48k|speed1x; //48k 800
+	settings[1] = VIDEO_HDMI | pal | csync;
+	save("48k800_PAL_HDMI");
+
 
 	settings[0] = xlxe|mem576kcompy|speed1x; //128KB
 	settings[1] = VIDEO_VGA | pal;
