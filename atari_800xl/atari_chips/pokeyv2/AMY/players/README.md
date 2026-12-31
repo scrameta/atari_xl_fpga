@@ -25,8 +25,8 @@ instruction, so nothing plays.
 Each player has its 6502 source in `src/`, the scripts that make its data in `tools/`, and its checks in
 `tests/`. Everything that is generated goes to `build/`, which isn't in git.
 
-The copper assembler and the copper model aren't specific to AMY, so they are in
-[`copper_tools`](../../copper_tools/copasm.md), at the top of pokeyv2.
+The copper assembler and the copper model aren't specific to AMY, so they are with the copper in the
+shared core: [`copper_tools`](https://github.com/scrameta/atari_xl_fpga_common/blob/main/doc/pokeymax/copasm.md), `common/rtl/pokeymax/sample/copper_tools` in the submodule.
 
 ## Building
 

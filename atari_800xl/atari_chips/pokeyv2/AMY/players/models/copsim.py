@@ -14,7 +14,7 @@ Writes OUTDIR/copper.chip.txt and .wav. With --ref, also renders the engine vers
 through engine.py and compares (per ms AMY writes and audio)."""
 import sys, os, collections, subprocess, argparse
 H = os.path.dirname(os.path.abspath(__file__))              # engine.py and amy_model.py are here too
-sys.path.insert(0, H); sys.path.insert(1, os.path.join(H, '..', '..', '..', 'copper_tools'))
+sys.path.insert(0, H); sys.path.insert(1, os.path.join(H, '..', '..', '..', '..', '..', 'common/rtl/pokeymax/sample/copper_tools'))
 from copper import Model
 import engine
 

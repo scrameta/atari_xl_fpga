@@ -7,7 +7,7 @@ them into instruments.cop, the tables that amycop.cop includes."""
 import sys, os
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, '..', 'src')
-sys.path.insert(0, os.path.join(HERE, '..', '..', '..', '..', 'copper_tools'))
+sys.path.insert(0, os.path.join(HERE, '..', '..', '..', '..', '..', '..', 'common/rtl/pokeymax/sample/copper_tools'))
 import copasm
 
 OPS = ('sel', 'on', 'off')                      # the entries per instrument, as labels e_... in amycop.cop

@@ -4,13 +4,13 @@
 ; commands that a note needs, and later into the retriggers and the release. The drum machine, the
 ; AMY Music Box and amyconv all use it, each with its own instruments.
 ;
-; Assemble it with copasm.py (copasm.md, beside it in copper_tools, describes the syntax). The instruments come from the include
+; Assemble it with copasm.py (common/doc/pokeymax/copasm.md describes the syntax). The instruments come from the include
 ; file instruments.cop, which copgen.py writes for each player. An example set is in
 ; ../example. From this directory:
 ;
-;     python3 ../../../../copper_tools/copasm.py -I ../example amycop.cop -o amycop.bin -l amycop.lst
+;     python3 ../../../../../../common/rtl/pokeymax/sample/copper_tools/copasm.py -I ../example amycop.cop -o amycop.bin -l amycop.lst
 ;
-; New to the copper? sample/copper_spec.md describes it, and these are the ideas used here:
+; New to the copper? common/doc/pokeymax/copper_spec.md describes it, and these are the ideas used here:
 ;   - 8 threads run side by side. Here, thread v plays AMY voice v.
 ;   - Each thread has an accumulator (ACC), a carry (C) and 16 byte registers, R0 to R15. They keep
 ;     their values when the program stops, so the next start finds what the last one left.

@@ -25,7 +25,7 @@ build/kitdump: $(HOST_SRC) src/amy_io.h | build
 build/kit.json: build/kitdump
 	build/kitdump > $@
 
-build/copper_kit.xex: build/kit.json $(ENGINE)/tools/*.py $(ENGINE)/src/*.cop ../../../copper_tools/copasm.py
+build/copper_kit.xex: build/kit.json $(ENGINE)/tools/*.py $(ENGINE)/src/*.cop ../../../../../common/rtl/pokeymax/sample/copper_tools/copasm.py
 	python3 $(ENGINE)/tools/copgen.py build/kit.json build/copper_kit
 
 build/player.xex: src/amy_drums.c src/amy_io.h build/copper_kit.xex $(ENGINE)/src/cop.h

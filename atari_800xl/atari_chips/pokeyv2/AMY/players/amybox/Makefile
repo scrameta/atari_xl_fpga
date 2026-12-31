@@ -17,7 +17,7 @@ build/inst.h: tools/mkinst.py
 	mkdir -p build
 	cd build && python3 ../tools/mkinst.py > /dev/null
 
-build/copper_box.xex: build/inst.h $(ENGINE)/tools/*.py $(ENGINE)/src/*.cop ../../../copper_tools/copasm.py
+build/copper_box.xex: build/inst.h $(ENGINE)/tools/*.py $(ENGINE)/src/*.cop ../../../../../common/rtl/pokeymax/sample/copper_tools/copasm.py
 	python3 $(ENGINE)/tools/copgen.py build/inst_words.json build/copper_box
 
 build/player.xex: $(SRC)

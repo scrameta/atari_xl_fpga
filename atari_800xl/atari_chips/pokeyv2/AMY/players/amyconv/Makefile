@@ -21,7 +21,7 @@ build/set%/convset.inc: tools/*.py tools/mod/*.py songs/axelf.mod songs/asma/*/*
 	mkdir -p $(@D)
 	AMYCONV_SET=$* python3 tools/mkconv.py $@
 
-build/set%/copper_conv.xex: build/set%/convset.inc $(ENGINE)/tools/*.py $(ENGINE)/src/*.cop ../../../copper_tools/copasm.py
+build/set%/copper_conv.xex: build/set%/convset.inc $(ENGINE)/tools/*.py $(ENGINE)/src/*.cop ../../../../../common/rtl/pokeymax/sample/copper_tools/copasm.py
 	python3 $(ENGINE)/tools/copgen.py $(@D)/copper_words.json $(@D)/copper_conv
 
 build/set%/player.xex: src/amyconv.s build/set%/convset.inc build/set%/copper_conv.xex
