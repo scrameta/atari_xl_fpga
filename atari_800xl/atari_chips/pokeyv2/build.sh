@@ -28,7 +28,12 @@ my $name="eclaireXL";
 #Added like this to the generated qsf
 #set_parameter -name TV 1
 
-my $version = "33";
+# The version is shared with the Atari cores that have a PokeyMAX in them: bump it in this file
+my $version_file = "$core/version.vhdl";
+open(my $version_in, "<", $version_file) or die "Failed to open $version_file: $!";
+my ($version) = join("", <$version_in>) =~ /^\s*constant\s+POKEYMAX_VERSION\b[^"\n]*"([0-9]{2})"/m;
+close($version_in);
+die "No version in $version_file" unless (defined $version);
 
 my %variants = 
 (

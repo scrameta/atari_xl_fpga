@@ -429,7 +429,7 @@ atarixl_simple_sdram1 : entity work.atari800core_simple_sdram
 		amy => amy,
 		audio_routing => audio_routing,
 		sample_ram_port => new_sdram*sample,
-		pokeymax_version => "CHAMEL 2"
+		pokeymax_board => "CHAM2 "
 	)
 	PORT MAP
 	(

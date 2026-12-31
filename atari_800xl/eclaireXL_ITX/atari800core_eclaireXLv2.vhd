@@ -1103,7 +1103,7 @@ atari800 : entity work.atari800core
 		sio_fifo => sio_fifo,
 		audio_routing => audio_routing,
 		pokeymax_settings_store => 1,
-		pokeymax_version => "ECLAIRXL"
+		pokeymax_board => "ECLXL "
 	)
 	PORT MAP
 	(
