@@ -16,6 +16,7 @@ USE ieee.math_real.ceil;
 USE ieee.math_real.realmax;
 
 LIBRARY work;
+USE work.firmware_address_pkg.all;
 USE work.sdram_pkg.all;
 
 ENTITY atari800core_eclaireXL IS 
@@ -292,10 +293,7 @@ end component;
 	signal ANTIC_LIGHTPEN : std_logic;
 	
 	-- PBI
-	SIGNAL PBI_WRITE_DATA : std_logic_vector(31 downto 0);
-	SIGNAL PBI_WIDTH_32BIT_ACCESS : std_logic;
-	SIGNAL PBI_WIDTH_16BIT_ACCESS : std_logic;
-	SIGNAL PBI_WIDTH_8BIT_ACCESS : std_logic;
+	SIGNAL PBI_WRITE_DATA : std_logic_vector(7 downto 0);
 	
 	-- INTERNAL ROM/RAM
 	SIGNAL	RAM_ADDR :  STD_LOGIC_VECTOR(18 DOWNTO 0);
@@ -303,12 +301,14 @@ end component;
 	SIGNAL	RAM_REQUEST :  STD_LOGIC;
 	SIGNAL	RAM_REQUEST_COMPLETE :  STD_LOGIC;
 	SIGNAL	RAM_WRITE_ENABLE :  STD_LOGIC;
+	SIGNAL	RAM_WRITE_DATA :  STD_LOGIC_VECTOR(15 DOWNTO 0);
 	
 	SIGNAL	ROM_ADDR :  STD_LOGIC_VECTOR(21 DOWNTO 0);
 	SIGNAL	ROM_DO :  STD_LOGIC_VECTOR(7 DOWNTO 0);
 	SIGNAL	ROM_REQUEST :  STD_LOGIC;
 	SIGNAL	ROM_REQUEST_COMPLETE :  STD_LOGIC;
 	SIGNAL	ROM_WRITE_ENABLE :  STD_LOGIC;
+	SIGNAL	ROM_WRITE_DATA :  STD_LOGIC_VECTOR(7 DOWNTO 0);
 
 	-- SDRAM
 	signal SDRAM_REQUEST : std_logic;
@@ -317,15 +317,20 @@ end component;
 	signal SDRAM_WRITE_ENABLE : std_logic;
 	signal SDRAM_ADDR : STD_LOGIC_VECTOR(22 DOWNTO 0);
 	signal SDRAM_DO : STD_LOGIC_VECTOR(31 DOWNTO 0);
+	signal SDRAM_WRITE_DATA : STD_LOGIC_VECTOR(31 DOWNTO 0);
+	signal SDRAM_WIDTH : STD_LOGIC_VECTOR(2 DOWNTO 0); -- 32,16,8 bits
 	-- sdram_multiport's ports. Port 0 always goes first
 	constant vbxe : integer := enable_vbxe*new_sdram;
 	constant sdram_port_atari : natural := 0;          -- first in priority. With VBXE's MEMAC
 	constant sdram_port_vbxe_display : natural := 1;   -- only with VBXE
 	constant sdram_port_sample : natural := 1+vbxe;
 	constant sdram_port_vbxe_blitter : natural := 3;   -- only with VBXE
-	constant sdram_ports : natural := 2+2*vbxe;
+	constant sdram_port_firmware : natural := 2+2*vbxe; -- the ZPU
+	constant sdram_ports : natural := 3+2*vbxe;
 	signal sdram_cache_request : sdram_request_t;
 	signal sdram_cache_response : sdram_response_t;
+	signal sdram_cache_forget : std_logic;
+	signal sdram_cache_forget_addr : std_logic_vector(22 downto 0);
 
 	-- VBXE, see atari800core
 	signal vbxe_vram_addr : std_logic_vector(18 downto 0);
@@ -360,6 +365,13 @@ end component;
 	signal SAMPLE_RAM_ADDR : std_logic_vector(15 downto 0);
 	signal SAMPLE_RAM_WRITE_DATA : std_logic_vector(7 downto 0);
 	signal SAMPLE_RAM_READ_DATA : std_logic_vector(7 downto 0);
+	signal FIRMWARE_SDRAM_REQUEST : std_logic;
+	signal FIRMWARE_SDRAM_WRITE_ENABLE : std_logic;
+	signal FIRMWARE_SDRAM_ADDR : std_logic_vector(22 downto 0);
+	signal FIRMWARE_SDRAM_WRITE_DATA : std_logic_vector(31 downto 0);
+	signal FIRMWARE_SDRAM_WIDTH : std_logic_vector(2 downto 0);
+	signal FIRMWARE_SDRAM_READY : std_logic;
+	signal FIRMWARE_SDRAM_READ_DATA : std_logic_vector(31 downto 0);
 	
 	signal ANTIC_REFRESH : std_logic;
 	
@@ -400,7 +412,8 @@ end component;
 	signal AUDIO_R_PCM : std_logic_vector(15 downto 0);
 
 	-- dma/virtual drive
-	signal DMA_ADDR_FETCH : std_logic_vector(23 downto 0);
+	signal DMA_ADDR_FETCH : std_logic_vector(23 downto 0); -- as the ZPU has it
+	signal DMA_ADDR : firmware_address_t;
 	signal DMA_WRITE_DATA : std_logic_vector(31 downto 0);
 	signal DMA_FETCH : std_logic;
 	signal DMA_32BIT_WRITE_ENABLE : std_logic;
@@ -408,7 +421,8 @@ end component;
 	signal DMA_8BIT_WRITE_ENABLE : std_logic;
 	signal DMA_READ_ENABLE : std_logic;
 	signal DMA_MEMORY_READY : std_logic;
-	signal SNOOP_DATA : std_logic_vector(31 downto 0);
+	signal DMA_MEMORY_DATA : std_logic_vector(31 downto 0);
+	signal SNOOP_DATA : std_logic_vector(7 downto 0);
 	signal SNOOP_DATA_READY : std_logic;
 
 	signal ZPU_ADDR_ROM : std_logic_vector(15 downto 0);
@@ -662,7 +676,9 @@ GPIO(12) <= state_reg_out(0);
 GPIO(13) <= state_reg_out(1);
 
 old_sdram_gen : if new_sdram=0 generate
-	-- PokeyMAX's samples come through the address decoder
+	-- PokeyMAX's samples come through the address decoder, and the ZPU's accesses through memory_masters
+	FIRMWARE_SDRAM_READY <= '0';
+	FIRMWARE_SDRAM_READ_DATA <= (others=>'0');
 	SAMPLE_RAM_READY <= '0';
 	SAMPLE_RAM_READ_DATA <= (others=>'0');
 
@@ -678,12 +694,12 @@ old_sdram_gen : if new_sdram=0 generate
 			 READ_EN => SDRAM_READ_ENABLE,
 			 WRITE_EN => SDRAM_WRITE_ENABLE,
 			 REQUEST => SDRAM_REQUEST,
-			 BYTE_ACCESS => PBI_WIDTH_8BIT_ACCESS,
-			 WORD_ACCESS => PBI_WIDTH_16BIT_ACCESS,
-			 LONGWORD_ACCESS => PBI_WIDTH_32BIT_ACCESS,
+			 BYTE_ACCESS => SDRAM_WIDTH(0),
+			 WORD_ACCESS => SDRAM_WIDTH(1),
+			 LONGWORD_ACCESS => SDRAM_WIDTH(2),
 			 REFRESH => ANTIC_REFRESH,
 			 ADDRESS_IN => SDRAM_ADDR,
-			 DATA_IN => PBI_WRITE_DATA(31 downto 0),
+			 DATA_IN => SDRAM_WRITE_DATA,
 			 SDRAM_DQ => DRAM_DQ,
 			 COMPLETE => SDRAM_REQUEST_COMPLETE,
 			 SDRAM_BA0 => DRAM_BA_0,
@@ -704,7 +720,7 @@ old_sdram_gen : if new_sdram=0 generate
 end generate;
 
 new_sdram_gen : if new_sdram=1 generate
-	-- All that goes through the address decoder: 6502, Antic and ZPU
+	-- All that goes through the address decoder: 6502 and Antic
 	sdram_cache1 : entity work.sdram_cache
 	GENERIC MAP
 	(
@@ -715,16 +731,18 @@ new_sdram_gen : if new_sdram=1 generate
 	(
 		CLK => CLK,
 		RESET_N => RESET_N,
-		DATA_IN => PBI_WRITE_DATA(31 downto 0),
+		DATA_IN => SDRAM_WRITE_DATA,
 		ADDRESS_IN => SDRAM_ADDR,
 		READ_EN => SDRAM_READ_ENABLE,
 		WRITE_EN => SDRAM_WRITE_ENABLE,
 		REQUEST => SDRAM_REQUEST,
-		BYTE_ACCESS => PBI_WIDTH_8BIT_ACCESS,
-		WORD_ACCESS => PBI_WIDTH_16BIT_ACCESS,
-		LONGWORD_ACCESS => PBI_WIDTH_32BIT_ACCESS,
+		BYTE_ACCESS => SDRAM_WIDTH(0),
+		WORD_ACCESS => SDRAM_WIDTH(1),
+		LONGWORD_ACCESS => SDRAM_WIDTH(2),
 		COMPLETE => SDRAM_REQUEST_COMPLETE,
 		DATA_OUT => SDRAM_DO,
+		FORGET => sdram_cache_forget,
+		FORGET_ADDR => sdram_cache_forget_addr,
 		REQ => sdram_cache_request,
 		RSP => sdram_cache_response
 	);
@@ -816,6 +834,29 @@ new_sdram_gen : if new_sdram=1 generate
 		RSP => sdram_port_response(sdram_port_sample)
 	);
 
+	-- The ZPU: the same memory as the cache, which forgets what the ZPU writes
+	sdram_firmware1 : entity work.sdram_firmware_port
+	GENERIC MAP
+	(
+		base => "00"
+	)
+	PORT MAP
+	(
+		CLK => CLK,
+		RESET_N => RESET_N,
+		REQUEST => FIRMWARE_SDRAM_REQUEST,
+		WRITE_ENABLE => FIRMWARE_SDRAM_WRITE_ENABLE,
+		ADDR => FIRMWARE_SDRAM_ADDR,
+		WRITE_DATA => FIRMWARE_SDRAM_WRITE_DATA,
+		WIDTH => FIRMWARE_SDRAM_WIDTH,
+		READY => FIRMWARE_SDRAM_READY,
+		READ_DATA => FIRMWARE_SDRAM_READ_DATA,
+		FORGET => sdram_cache_forget,
+		FORGET_ADDR => sdram_cache_forget_addr,
+		REQ => sdram_port_request(sdram_port_firmware),
+		RSP => sdram_port_response(sdram_port_firmware)
+	);
+
 	-- For another port: raise sdram_ports, and connect its element of sdram_port_request and sdram_port_response
 	sdram_multiport1 : entity work.sdram_multiport
 	GENERIC MAP
@@ -823,7 +864,7 @@ new_sdram_gen : if new_sdram=1 generate
 		ports => sdram_ports,
 		row_width => 13,
 		column_width => 9,
-		max_wait => (0=>32,1=>32,2=>64,3=>255),
+		max_wait => (0=>32,1=>32,2=>64,3=>255,4=>255),
 		fast_command => 0             -- 1 is a clock faster on each miss, but needs sdram_multiport.sdc
 	)
 	PORT MAP
@@ -866,14 +907,14 @@ internalromram1 : entity work.internalromram
 
 		ROM_ADDR => ROM_ADDR,
 		ROM_WR_ENABLE => ROM_WRITE_ENABLE, -- ZPU only, read only for Atari!!
-		ROM_DATA_IN => PBI_WRITE_DATA(7 downto 0),
+		ROM_DATA_IN => ROM_WRITE_DATA,
 		ROM_REQUEST_COMPLETE => ROM_REQUEST_COMPLETE,
 		ROM_REQUEST => ROM_REQUEST,
 		ROM_DATA => ROM_DO,
 		
 		RAM_ADDR => RAM_ADDR,
 		RAM_WR_ENABLE => RAM_WRITE_ENABLE,
-		RAM_DATA_IN => PBI_WRITE_DATA(7 downto 0),
+		RAM_DATA_IN => RAM_WRITE_DATA(7 downto 0),
 		RAM_REQUEST_COMPLETE => RAM_REQUEST_COMPLETE,
 		RAM_REQUEST => RAM_REQUEST,
 		RAM_DATA => RAM_DO(7 downto 0)
@@ -947,7 +988,7 @@ PORT MAP
 
 	REQUEST => pbi_request, 
 	ADDR_IN => pbi_addr,
-	DATA_IN => pbi_write_data(7 downto 0), -- TODO, how about reads, need to expose them on the bus for anything?
+	DATA_IN => pbi_write_data, -- TODO, how about reads, need to expose them on the bus for anything?
 	WRITE_IN => pbi_write_enable,
 	PORTB => portb_out,
 	ANTIC_REFRESH => antic_refresh,
@@ -963,7 +1004,7 @@ PORT MAP
 	COMPLETE => pbi_request_complete,
 	MPD_N => MPD_N,
 
-	SNOOP_DATA_IN => snoop_data(7 downto 0),
+	SNOOP_DATA_IN => snoop_data,
 	SNOOP_DATA_READY => snoop_data_ready,
 
 	DATA_OUT => pbi_data,
@@ -1317,6 +1358,8 @@ begin
 	end if;
 end process;
 
+	dma_addr <= zpu_address(dma_addr_fetch);
+
 atari800 : entity work.atari800core
 	GENERIC MAP
 	(
@@ -1335,6 +1378,7 @@ atari800 : entity work.atari800core
 		sample => sample,
 		copper => copper,
 		sample_ram_port => new_sdram,
+		firmware_sdram_port => new_sdram,
 		sample_ram_fast_bits => 11*copper, -- 2K in block RAM for the copper
 		amy => amy,
 		sio_fifo => sio_fifo,
@@ -1401,9 +1445,6 @@ atari800 : entity work.atari800core
 		PBI_SNOOP_DATA => SNOOP_DATA,
 		PBI_SNOOP_READY => SNOOP_DATA_READY,
 		PBI_WRITE_DATA => PBI_WRITE_DATA,
-		PBI_WIDTH_8bit_ACCESS => PBI_WIDTH_8bit_ACCESS,
-		PBI_WIDTH_16bit_ACCESS => PBI_WIDTH_16bit_ACCESS,
-		PBI_WIDTH_32bit_ACCESS => PBI_WIDTH_32bit_ACCESS,
 
 		PBI_ROM_DO => pbi_data,
 		PBI_REQUEST => pbi_request,
@@ -1442,6 +1483,15 @@ atari800 : entity work.atari800core
 		SDRAM_WRITE_ENABLE => SDRAM_WRITE_ENABLE,
 		SDRAM_ADDR => SDRAM_ADDR,
 		SDRAM_DO => SDRAM_DO,
+		SDRAM_WRITE_DATA => SDRAM_WRITE_DATA,
+		SDRAM_WIDTH => SDRAM_WIDTH,
+		FIRMWARE_SDRAM_REQUEST => FIRMWARE_SDRAM_REQUEST,
+		FIRMWARE_SDRAM_WRITE_ENABLE => FIRMWARE_SDRAM_WRITE_ENABLE,
+		FIRMWARE_SDRAM_ADDR => FIRMWARE_SDRAM_ADDR,
+		FIRMWARE_SDRAM_WRITE_DATA => FIRMWARE_SDRAM_WRITE_DATA,
+		FIRMWARE_SDRAM_WIDTH => FIRMWARE_SDRAM_WIDTH,
+		FIRMWARE_SDRAM_READY => FIRMWARE_SDRAM_READY,
+		FIRMWARE_SDRAM_READ_DATA => FIRMWARE_SDRAM_READ_DATA,
 		SAMPLE_RAM_REQUEST => SAMPLE_RAM_REQUEST,
 		SAMPLE_RAM_ADDR => SAMPLE_RAM_ADDR,
 		SAMPLE_RAM_WRITE_ENABLE => SAMPLE_RAM_WRITE_ENABLE,
@@ -1457,21 +1507,24 @@ atari800 : entity work.atari800core
 		RAM_REQUEST => RAM_REQUEST,
 		RAM_REQUEST_COMPLETE => RAM_REQUEST_COMPLETE,
 		RAM_WRITE_ENABLE => RAM_WRITE_ENABLE,
+		RAM_WRITE_DATA => RAM_WRITE_DATA,
 		
 		ROM_ADDR => ROM_ADDR,
 		ROM_DO => ROM_DO,
 		ROM_REQUEST => ROM_REQUEST,
 		ROM_REQUEST_COMPLETE => ROM_REQUEST_COMPLETE,
 		ROM_WRITE_ENABLE => ROM_WRITE_ENABLE,
+		ROM_WRITE_DATA => ROM_WRITE_DATA,
 
 		DMA_FETCH => dma_fetch,
 		DMA_READ_ENABLE => dma_read_enable,
 		DMA_32BIT_WRITE_ENABLE => dma_32bit_write_enable,
 		DMA_16BIT_WRITE_ENABLE => dma_16bit_write_enable,
 		DMA_8BIT_WRITE_ENABLE => dma_8bit_write_enable,
-		DMA_ADDR => dma_addr_fetch,
+		DMA_ADDR => dma_addr,
 		DMA_WRITE_DATA => dma_write_data,
 		MEMORY_READY_DMA => dma_memory_ready,
+		DMA_MEMORY_DATA => dma_memory_data,
 
 		VBXE_SWITCH => vbxe_on,
 		vbxe_vram_addr => vbxe_vram_addr,
@@ -1562,7 +1615,7 @@ zpu: entity work.zpucore
 		ZPU_8BIT_WRITE_ENABLE => dma_8bit_write_enable,
 		ZPU_READ_ENABLE => dma_read_enable,
 		ZPU_MEMORY_READY => dma_memory_ready,
-		ZPU_MEMORY_DATA => snoop_data, 
+		ZPU_MEMORY_DATA => dma_memory_data, 
 
 		-- rom bus master
 		-- data on next cycle after addr
