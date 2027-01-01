@@ -37,7 +37,9 @@ ENTITY atari800core_eclaireXL IS
 		audio_routing : integer := 0;
 		save_logic : integer := 0; -- 1:for a nearly full FPGA, see atari800core
 		enable_vbxe : integer := 0; -- 1:VBXE at $D640, with its memory in the SDRAM. Needs new_sdram=1. S-Video and composite only show GTIA's picture
-		new_sdram : integer := 1 -- 0:sdram_statemachine, 1:sdram_cache and sdram_multiport
+		new_sdram : integer := 1; -- 0:sdram_statemachine, 1:sdram_cache and sdram_multiport
+		enable_cpu_cache : integer := 0; -- 1:6502 cache with 2KB bank table (5 M10Ks)
+		registered_decoder : integer := 0 -- 1:registers in Atari decoder path (4 clocks SRAM, ~8 LUT levels)
 	);
 	PORT
 	(
@@ -1385,7 +1387,9 @@ atari800 : entity work.atari800core
 		audio_routing => audio_routing,
 		pokeymax_settings_store => 1,
 		save_logic => save_logic,
-		pokeymax_board => "ECLXL "
+		pokeymax_board => "ECLXL ",
+		enable_cpu_cache => enable_cpu_cache,
+		registered_decoder => registered_decoder
 	)
 	PORT MAP
 	(
