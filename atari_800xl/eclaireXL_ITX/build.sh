@@ -73,7 +73,8 @@ my %variants =
 		"audio_routing" => 1,
 		"enable_vbxe" => 1,
 		"enable_cpu_cache" => 1,
-		"registered_decoder" => 1
+		"registered_decoder" => 1,
+		"enable_65816" => 1
 	},
 	"A2EBArom" =>
 	{
@@ -100,7 +101,8 @@ my %variants =
 		"sio_fifo" => 1,
 		"audio_routing" => 1,
 		"enable_cpu_cache" => 1,
-		"registered_decoder" => 1
+		"registered_decoder" => 1,
+		"enable_65816" => 1
 	},
 	"A2EBAprotorom" =>
 	{
@@ -206,6 +208,7 @@ foreach my $variant (sort keys %variants)
 	`cp atari800core*.sdc $dir`;
 	`mkdir $dir/common`;
 	`mkdir $dir/common/a8core`;
+	`mkdir $dir/common/cpu_65816`;
 	`mkdir $dir/common/components`;
 	`mkdir $dir/common/zpu`;
 	`mkdir $dir/svideo`;
@@ -214,6 +217,7 @@ foreach my $variant (sort keys %variants)
 	`cp ../common/rtl/components/usbhostslave/trunk/RTL/*/*.v ./$dir/common/components/usbhostslave`;
 	`cp ../common/rtl/a8core/* ./$dir/common/a8core`;
 	`cp -r ../common/rtl/a8core/vbxe ./$dir/common/a8core`;
+	`cp ../common/rtl/cpu_65816/*.vhdl ./$dir/common/cpu_65816`;
 	system("../copy_pokeymax.sh ./$dir/common/pokeymax") == 0 or die "copy_pokeymax.sh failed";
 	`rm ./$dir/common/a8core/atari800core_helloworld.vhd`;
 	`rm ./$dir/common/a8core/atari800nx_core_simple_sdram.vhd`;
@@ -243,7 +247,7 @@ foreach my $variant (sort keys %variants)
 
 	my $fpga = $variants{$variant}->{"fpga"};
 	
- 	`../makeqsf ../atari800core_eclaireXL$postfix.qsf ./hdmi ./svideo ./common/a8core ./common/a8core/vbxe ./common/pokeymax ./common/pokeymax/*/ ./common/components ./common/zpu ./common/components/usbhostslave`;
+ 	`../makeqsf ../atari800core_eclaireXL$postfix.qsf ./hdmi ./svideo ./common/a8core ./common/a8core/vbxe ./common/cpu_65816 ./common/pokeymax ./common/pokeymax/*/ ./common/components ./common/zpu ./common/components/usbhostslave`;
 
 	`echo set_global_assignment -name DEVICE $fpga >> atari800core_eclaireXL$postfix.qsf`;
 

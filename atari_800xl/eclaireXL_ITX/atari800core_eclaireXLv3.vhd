@@ -39,7 +39,8 @@ ENTITY atari800core_eclaireXL IS
 		enable_vbxe : integer := 0; -- 1:VBXE at $D640, with its memory in the SDRAM. Needs new_sdram=1. S-Video and composite only show GTIA's picture
 		new_sdram : integer := 1; -- 0:sdram_statemachine, 1:sdram_cache and sdram_multiport
 		enable_cpu_cache : integer := 0; -- 1:6502 cache with 2KB bank table (5 M10Ks)
-		registered_decoder : integer := 0 -- 1:registers in Atari decoder path (4 clocks SRAM, ~8 LUT levels)
+		registered_decoder : integer := 0; -- 1:registers in Atari decoder path (4 clocks SRAM, ~8 LUT levels)
+		enable_65816 : integer := 0 -- 1:cycle-exact W65C816S (rtl/cpu_65816) behind ZPU Enable Rapidus option
 	);
 	PORT
 	(
@@ -442,6 +443,8 @@ end component;
 	signal zpu_settings_write : std_logic_vector(1 downto 0);
 	signal zpu_settings_write_data : std_logic_vector(31 downto 0);
 	signal sio_fifo_switch : std_logic;
+	signal rapidus_switch : std_logic;
+	signal rapidus_present : std_logic;
 	signal core_options : std_logic_vector(2 downto 0);
 	signal ZPU_OUT7 : std_logic_vector(31 downto 0);
 
@@ -1389,7 +1392,8 @@ atari800 : entity work.atari800core
 		save_logic => save_logic,
 		pokeymax_board => "ECLXL ",
 		enable_cpu_cache => enable_cpu_cache,
-		registered_decoder => registered_decoder
+		registered_decoder => registered_decoder,
+		enable_65816 => enable_65816
 	)
 	PORT MAP
 	(
@@ -1564,6 +1568,7 @@ atari800 : entity work.atari800core
 		TURBO_VBLANK_ONLY => turbo_vblank_only,
 		HALT => pause_atari,
 		ATARI800MODE => atari800mode,
+		RAPIDUS_SWITCH => rapidus_switch,
 
 		freezer_enable => freezer_enable,
 		freezer_activate => freezer_activate,
@@ -1653,7 +1658,7 @@ zpu: entity work.zpucore
 			sd_writeprotect&sd_detect&
 			(atari_keyboard(28))&ps2_keys(16#5A#)&ps2_keys(16#174#)&ps2_keys(16#16B#)&ps2_keys(16#172#)&ps2_keys(16#175#)& -- (esc)FLRDU
 			FKEYS,
-		ZPU_IN2 => X"0000000"&'1'&core_options, -- 1: ZPU_SETTINGS
+		ZPU_IN2 => "000"&X"000000"&rapidus_present&'1'&core_options, -- 4: Rapidus/65816, 3: ZPU_SETTINGS
 		ZPU_IN3 => atari_keyboard(31 downto 0),
 		ZPU_IN4 => atari_keyboard(63 downto 32),
 
@@ -1703,6 +1708,7 @@ zpu: entity work.zpucore
 	vbxe_switch <= not(zpu_out6(10));
 	sio_fifo_switch <= not(zpu_out6(11));
 	-- 12: turbo freezer off, only for the firmware
+	rapidus_switch <= zpu_out6(13); -- 0 is default off
 
 	-- PokeyMAX's settings: Store in pokeycfg writes them, and the firmware keeps them in the profile. They stay
 	-- when the Atari is reset, which is when they are taken
@@ -1722,6 +1728,7 @@ zpu: entity work.zpucore
 	core_options(0) <= '1'; -- PokeyMAX, or its first two POKEYs
 	core_options(1) <= '1' when vbxe=1 else '0'; -- VBXE
 	core_options(2) <= '1' when sio_fifo=1 else '0';
+	rapidus_present <= '1' when enable_65816=1 else '0';
 
 --BIT_REG(,0x02,26,video,zpu_out1)
 --BIT_REG(,0x01,28,tv,zpu_out1)

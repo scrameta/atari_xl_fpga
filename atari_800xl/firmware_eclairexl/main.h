@@ -114,8 +114,9 @@ BIT_REG(,0x03,8,pokey_mode,zpu_out6) // PokeyMAX, stereo POKEY, mono POKEY
 #define OPTION_VBXE_OFF (1<<10)
 #define OPTION_FIFO_OFF (1<<11)
 #define OPTION_FREEZER_OFF (1<<12)
-#define OPTIONS_WITH_REBOOT 0xf00
-// in zpu_in2: this core has PokeyMAX (1), VBXE (2), SIO FIFO (4), zpu_pokeymax_settings (8)
+#define OPTION_RAPIDUS_ON (1<<13)
+#define OPTIONS_WITH_REBOOT 0x2f00
+// in zpu_in2: this core has PokeyMAX (1), VBXE (2), SIO FIFO (4), zpu_pokeymax_settings (8), Rapidus/65816 (16)
 #endif
 
 #ifdef DEBUG_SUPPORT

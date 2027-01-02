@@ -1088,6 +1088,8 @@ int option_present(int off)
 		return *zpu_in2&2;
 	if (off == OPTION_FIFO_OFF)
 		return *zpu_in2&4;
+	if (off == OPTION_RAPIDUS_ON)
+		return *zpu_in2&16;
 	return freezer_rom_present;
 #endif
 }
@@ -1106,6 +1108,8 @@ int option_off(int off)
 	if (off == OPTION_FIFO_OFF && pokeymax_fifo_off())
 		return 1;
 #endif
+	if (off == OPTION_RAPIDUS_ON)
+		return !(*zpu_out6&off);
 	return *zpu_out6&off;
 }
 
@@ -1117,6 +1121,8 @@ void menuPrintOption(void * menuData, void * itemData)
 		name = "VBXE";
 	else if (off == OPTION_FIFO_OFF)
 		name = "SIO FIFO";
+	else if (off == OPTION_RAPIDUS_ON)
+		name = "Enable Rapidus";
 	printf("%s:%s", name, !option_present(off) ? "None" : option_off(off) ? "Off" : "On");
 }
 
@@ -1204,6 +1210,7 @@ int options_menu()
 		{&menuPrintOption,(void *)OPTION_VBXE_OFF,&menuOption,MENU_FLAG_FIRE},
 		{&menuPrintOption,(void *)OPTION_FIFO_OFF,&menuOption,MENU_FLAG_FIRE},
 		{&menuPrintOption,(void *)OPTION_FREEZER_OFF,&menuOption,MENU_FLAG_FIRE},
+		{&menuPrintOption,(void *)OPTION_RAPIDUS_ON,&menuOption,MENU_FLAG_FIRE},
 		{0,0,0,0}, //blank line
 		{0,"Exit",0,MENU_FLAG_FINAL|MENU_FLAG_EXIT}
 	};

@@ -33,7 +33,8 @@ ENTITY atari800core_eclaireXL IS
 		sio_fifo : integer := 0;
 		audio_routing : integer := 0;
 		enable_cpu_cache : integer := 0;
-		registered_decoder : integer := 0
+		registered_decoder : integer := 0;
+		enable_65816 : integer := 0
 	);
 	PORT
 	(
@@ -396,6 +397,8 @@ end component;
 	signal zpu_settings_write : std_logic_vector(1 downto 0);
 	signal zpu_settings_write_data : std_logic_vector(31 downto 0);
 	signal sio_fifo_switch : std_logic;
+	signal rapidus_switch : std_logic;
+	signal rapidus_present : std_logic;
 	signal core_options : std_logic_vector(2 downto 0);
 	signal ZPU_OUT7 : std_logic_vector(31 downto 0);
 
@@ -1128,7 +1131,8 @@ atari800 : entity work.atari800core
 		pokeymax_settings_store => 1,
 		pokeymax_board => "ECLXL ",
 		enable_cpu_cache => enable_cpu_cache,
-		registered_decoder => registered_decoder
+		registered_decoder => registered_decoder,
+		enable_65816 => enable_65816
 	)
 	PORT MAP
 	(
@@ -1263,6 +1267,7 @@ atari800 : entity work.atari800core
 		TURBO_VBLANK_ONLY => turbo_vblank_only,
 		HALT => pause_atari,
 		ATARI800MODE => atari800mode,
+		RAPIDUS_SWITCH => rapidus_switch,
 
 		freezer_enable => freezer_enable,
 		freezer_activate => freezer_activate,
@@ -1353,7 +1358,7 @@ zpu: entity work.zpucore
 			(atari_keyboard(28))&ps2_keys(16#5A#)&ps2_keys(16#174#)&ps2_keys(16#16B#)&ps2_keys(16#172#)&ps2_keys(16#175#)& -- (esc)FLRDU
 			FKEYS,
 			-- trigger menu with fire!: (FKEYS or (not(TRIG(0))&"00000000000")),
-		ZPU_IN2 => X"0000000"&'1'&core_options, -- 1: ZPU_SETTINGS
+		ZPU_IN2 => "000"&X"000000"&rapidus_present&'1'&core_options, -- 4: Rapidus/65816, 3: ZPU_SETTINGS
 		ZPU_IN3 => atari_keyboard(31 downto 0),
 		ZPU_IN4 => atari_keyboard(63 downto 32),
 
@@ -1408,6 +1413,7 @@ zpu: entity work.zpucore
 	pokeymax_mode <= zpu_out6(9 downto 8); -- see atari800core
 	sio_fifo_switch <= not(zpu_out6(11));
 	-- 12: turbo freezer off, only for the firmware
+	rapidus_switch <= zpu_out6(13); -- 0 is default off
 
 	-- PokeyMAX's settings: Store in pokeycfg writes them, and the firmware keeps them in the profile. They stay
 	-- when the Atari is reset, which is when they are taken
@@ -1427,6 +1433,7 @@ zpu: entity work.zpucore
 	core_options(0) <= '1'; -- PokeyMAX, or its first two POKEYs
 	core_options(1) <= '0'; -- VBXE
 	core_options(2) <= '1' when sio_fifo=1 else '0';
+	rapidus_present <= '1' when enable_65816=1 else '0';
 
 --BIT_REG(,0x02,26,video,zpu_out1)
 --BIT_REG(,0x01,28,tv,zpu_out1)
