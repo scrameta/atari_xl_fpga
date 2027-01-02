@@ -71,7 +71,9 @@ my %variants =
 		"amy" => 1,
 		"sio_fifo" => 1,
 		"audio_routing" => 1,
-		"enable_vbxe" => 1
+		"enable_vbxe" => 1,
+		"enable_cpu_cache" => 1,
+		"registered_decoder" => 1
 	},
 	"A2EBArom" =>
 	{
@@ -96,7 +98,9 @@ my %variants =
 		"copper" => 1,
 		"amy" => 1,
 		"sio_fifo" => 1,
-		"audio_routing" => 1
+		"audio_routing" => 1,
+		"enable_cpu_cache" => 1,
+		"registered_decoder" => 1
 	},
 	"A2EBAprotorom" =>
 	{

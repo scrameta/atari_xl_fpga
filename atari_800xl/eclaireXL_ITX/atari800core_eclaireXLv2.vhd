@@ -31,7 +31,9 @@ ENTITY atari800core_eclaireXL IS
 		copper : integer := 0;
 		amy : integer := 0;
 		sio_fifo : integer := 0;
-		audio_routing : integer := 0
+		audio_routing : integer := 0;
+		enable_cpu_cache : integer := 0;
+		registered_decoder : integer := 0
 	);
 	PORT
 	(
@@ -1124,7 +1126,9 @@ atari800 : entity work.atari800core
 		sio_fifo => sio_fifo,
 		audio_routing => audio_routing,
 		pokeymax_settings_store => 1,
-		pokeymax_board => "ECLXL "
+		pokeymax_board => "ECLXL ",
+		enable_cpu_cache => enable_cpu_cache,
+		registered_decoder => registered_decoder
 	)
 	PORT MAP
 	(

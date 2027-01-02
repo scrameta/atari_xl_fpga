@@ -1,0 +1,20 @@
+set_global_assignment -name FAMILY "Cyclone V"
+set_global_assignment -name DEVICE 5CEBA4F23C8
+set_global_assignment -name TOP_LEVEL_ENTITY top_65816_cache
+set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP 0
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP 85
+set_global_assignment -name OPTIMIZATION_MODE "AGGRESSIVE PERFORMANCE"
+
+# Keep boundary pins virtual so pin placement does not skew internal Fmax
+set_instance_assignment -name VIRTUAL_PIN ON -to *
+set_instance_assignment -name VIRTUAL_PIN OFF -to CLK
+
+set_global_assignment -name SDC_FILE top_65816_cache.sdc
+set_global_assignment -name VHDL_FILE sdram_pkg.vhdl
+set_global_assignment -name VHDL_FILE cpu_65816_pkg.vhdl
+set_global_assignment -name VHDL_FILE cpu_65816.vhdl
+set_global_assignment -name VHDL_FILE cpu_cache_ram.vhdl
+set_global_assignment -name VHDL_FILE cpu_write_buffer.vhdl
+set_global_assignment -name VHDL_FILE cpu_cache.vhdl
+set_global_assignment -name VHDL_FILE top_65816_cache.vhdl
